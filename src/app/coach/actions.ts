@@ -22,6 +22,7 @@ import { sendPushToUser } from "@/lib/push";
 import { nowInBusinessTz, toDateString } from "@/lib/timezone";
 import { CALL_DURATION_MINUTES, VIDEO_SESSION_RATE } from "@/lib/video-session";
 import { safeFileName } from "@/lib/storage";
+import { parseHabitDetailsFormData } from "@/lib/habits";
 import type { BodyMapMarker, Phase, RequestStatus, SessionEntry, SessionType } from "@/lib/types";
 
 export async function addClient(formData: FormData) {
@@ -3091,7 +3092,28 @@ export async function addHabitForClient(clientId: string, name: string) {
   const supabase = await createClient();
   const { error } = await supabase
     .from("client_habits")
-    .insert({ client_id: clientId, name: trimmed });
+    .insert({ client_id: clientId, name: trimmed, created_by: "coach" });
+  if (error) throw new Error(error.message);
+
+  revalidatePath(`/coach/clients/${clientId}`);
+}
+
+// Fleshes out a habit's cadence/target/category after the fact -- most
+// habits start as a quick name-only add (above, or from the client's own
+// side) and get these details filled in later rather than up front.
+export async function updateHabitDetailsForClient(
+  clientId: string,
+  habitId: string,
+  formData: FormData
+) {
+  const details = parseHabitDetailsFormData(formData);
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("client_habits")
+    .update(details)
+    .eq("id", habitId)
+    .eq("client_id", clientId);
   if (error) throw new Error(error.message);
 
   revalidatePath(`/coach/clients/${clientId}`);

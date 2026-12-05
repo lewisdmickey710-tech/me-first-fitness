@@ -437,12 +437,31 @@ export interface ClientFlagOverride {
   created_at: string;
 }
 
+export type HabitCategory =
+  | "movement"
+  | "nutrition"
+  | "recovery"
+  | "mindset"
+  | "sleep"
+  | "other";
+export type HabitTrackingType = "check" | "quantity";
+export type HabitFrequency = "daily" | "weekdays" | "specific_days" | "weekly_count";
+
 export interface ClientHabit {
   id: string;
   client_id: string;
   name: string;
   active: boolean;
   created_at: string;
+  category: HabitCategory;
+  tracking_type: HabitTrackingType;
+  target_value: number | null;
+  target_unit: string | null;
+  frequency: HabitFrequency;
+  frequency_days: number[] | null;
+  frequency_count: number | null;
+  instructions: string | null;
+  created_by: "coach" | "client";
 }
 
 export interface ClientHabitLog {
@@ -450,7 +469,9 @@ export interface ClientHabitLog {
   habit_id: string;
   client_id: string;
   log_date: string;
-  level: number;
+  level: number | null;
+  value: number | null;
+  note: string | null;
   created_at: string;
 }
 

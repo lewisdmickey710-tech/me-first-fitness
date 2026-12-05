@@ -21,6 +21,7 @@ import { getCoachEmail, getCoachUserId } from "@/lib/coach";
 import { sendPushToUser } from "@/lib/push";
 import type { PaymentSchedule, SessionEntry } from "@/lib/types";
 import { isClientTheme, type ClientTheme } from "@/lib/theme";
+import { parseHabitDetailsFormData } from "@/lib/habits";
 
 const REQUEST_TYPE_LABEL: Record<string, string> = {
   session: "in-person session",
@@ -1647,40 +1648,68 @@ export async function deleteMyLoggedSession(sessionId: string) {
   revalidatePath("/client/progress");
 }
 
-export async function addHabit(name: string) {
+export async function addHabit(formData: FormData) {
   const me = await getMyClient();
   if (!me) throw new Error("No linked client profile found.");
-  const trimmed = name.trim();
-  if (!trimmed) return;
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) return;
+
+  const details = parseHabitDetailsFormData(formData);
 
   const supabase = await createClient();
-  const { error } = await supabase
-    .from("client_habits")
-    .insert({ client_id: me.id, name: trimmed });
+  const { error } = await supabase.from("client_habits").insert({
+    client_id: me.id,
+    name,
+    created_by: "client",
+    ...details,
+  });
   if (error) throw new Error(error.message);
 
   revalidatePath("/client/habits");
+  revalidatePath("/client/dashboard");
 }
 
-export async function deleteHabit(habitId: string) {
+// Soft-archives a habit instead of deleting it, so its history (logs,
+// streaks) survives if the client ever wants to pick it back up -- same
+// reasoning as pausing elsewhere in the app rather than destroying data.
+export async function archiveHabit(habitId: string) {
   const me = await getMyClient();
   if (!me) throw new Error("No linked client profile found.");
 
   const supabase = await createClient();
   const { error } = await supabase
     .from("client_habits")
-    .delete()
+    .update({ active: false })
     .eq("id", habitId)
     .eq("client_id", me.id);
   if (error) throw new Error(error.message);
 
   revalidatePath("/client/habits");
+  revalidatePath("/client/dashboard");
+}
+
+export async function unarchiveHabit(habitId: string) {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("client_habits")
+    .update({ active: true })
+    .eq("id", habitId)
+    .eq("client_id", me.id);
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/client/habits");
+  revalidatePath("/client/dashboard");
 }
 
 // Cycles a day-box through empty -> level 1 (teal) -> level 2 (gold) ->
 // level 3 (pink) -> empty. A single click target is simpler here than a
 // color-swatch picker given the app has no client-side interactivity to
-// pop one open, and the cycle is short enough to tap through.
+// pop one open, and the cycle is short enough to tap through. Only used
+// for 'check' habits -- a 'quantity' habit logs through logHabitQuantity
+// instead.
 export async function cycleHabitLog(habitId: string, logDate: string) {
   const me = await getMyClient();
   if (!me) throw new Error("No linked client profile found.");
@@ -1713,6 +1742,98 @@ export async function cycleHabitLog(habitId: string, logDate: string) {
   }
 
   revalidatePath("/client/habits");
+  revalidatePath("/client/dashboard");
+}
+
+// Logs a numeric value for a 'quantity' habit (e.g. "6" glasses of water).
+// A value of null clears the day's log entirely. Keeps the day's note (if
+// any) either way -- same "note survives independent of the measured
+// part" rule as upsertHabitLogNote/upsertSymptomNote.
+export async function logHabitQuantity(habitId: string, logDate: string, value: number | null) {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const supabase = await createClient();
+  const { data: existing } = await supabase
+    .from("client_habit_logs")
+    .select("id, note")
+    .eq("habit_id", habitId)
+    .eq("log_date", logDate)
+    .maybeSingle();
+
+  if (value == null) {
+    if (existing) {
+      if (existing.note) {
+        const { error } = await supabase
+          .from("client_habit_logs")
+          .update({ value: null, level: null })
+          .eq("id", existing.id);
+        if (error) throw new Error(error.message);
+      } else {
+        const { error } = await supabase
+          .from("client_habit_logs")
+          .delete()
+          .eq("id", existing.id);
+        if (error) throw new Error(error.message);
+      }
+    }
+  } else if (existing) {
+    const { error } = await supabase
+      .from("client_habit_logs")
+      .update({ value, level: 1 })
+      .eq("id", existing.id);
+    if (error) throw new Error(error.message);
+  } else {
+    const { error } = await supabase
+      .from("client_habit_logs")
+      .insert({ habit_id: habitId, client_id: me.id, log_date: logDate, value, level: 1 });
+    if (error) throw new Error(error.message);
+  }
+
+  revalidatePath("/client/habits");
+  revalidatePath("/client/dashboard");
+}
+
+// Adds or edits a day's note in words, independent of the level/value --
+// same upsert pattern as upsertSymptomNote.
+export async function upsertHabitLogNote(formData: FormData) {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const habitId = String(formData.get("habit_id") ?? "");
+  const logDate = String(formData.get("log_date") ?? "");
+  const note = String(formData.get("note") ?? "").trim();
+  if (!habitId || !logDate) throw new Error("Missing habit or date.");
+
+  const supabase = await createClient();
+  const { data: existing } = await supabase
+    .from("client_habit_logs")
+    .select("id")
+    .eq("habit_id", habitId)
+    .eq("log_date", logDate)
+    .eq("client_id", me.id)
+    .maybeSingle();
+
+  if (existing) {
+    const { error } = await supabase
+      .from("client_habit_logs")
+      .update({ note: note || null })
+      .eq("id", existing.id);
+    if (error) throw new Error(error.message);
+  } else {
+    if (!note) throw new Error("Write something before saving.");
+    const { error } = await supabase.from("client_habit_logs").insert({
+      habit_id: habitId,
+      client_id: me.id,
+      log_date: logDate,
+      level: null,
+      note,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  revalidatePath("/client/habits");
+  revalidatePath("/client/dashboard");
 }
 
 export async function addSymptomTracker(name: string) {

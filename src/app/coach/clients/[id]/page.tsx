@@ -39,6 +39,7 @@ import {
   touchProgramUpdated,
   unmarkMilestoneAchieved,
   updateClientProfile,
+  updateHabitDetailsForClient,
   promoteDayToCustom,
   hideProgramDayForClient,
   unhideProgramDayForClient,
@@ -76,6 +77,13 @@ import { CalorieGoalField } from "@/components/calorie-goal-field";
 import { ACTIVITY_TYPES, exerciseTagLabel, formatReps, phaseInfo, PHASES } from "@/lib/constants";
 import { weekInPhase } from "@/lib/phase";
 import { nextWindowLabel } from "@/lib/measurement-window";
+import {
+  describeFrequency,
+  FREQUENCY_DAY_LABELS,
+  HABIT_CATEGORIES,
+  HABIT_FREQUENCIES,
+  isHabitDueOn,
+} from "@/lib/habits";
 import {
   DAY_NAMES,
   formatSchedule,
@@ -3028,7 +3036,7 @@ async function LogTab({
 
       <Card>
         <Collapsible label="Habits (client-tracked)">
-          <HabitsTab habits={habits} habitLogs={habitLogs} />
+          <HabitsTab habits={habits} habitLogs={habitLogs} clientId={clientId} />
         </Collapsible>
       </Card>
 
@@ -3401,11 +3409,14 @@ const WELLNESS_LEVEL_CLASS: Record<number, string> = {
 function HabitsTab({
   habits,
   habitLogs,
+  clientId,
 }: {
   habits: ClientHabit[];
   habitLogs: ClientHabitLog[];
+  clientId: string;
 }) {
   const now = nowInBusinessTz();
+  const todayStr = toDateString(now);
   const last7Days: string[] = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date(now);
@@ -3416,6 +3427,9 @@ function HabitsTab({
   const levelByHabitAndDate = new Map(
     habitLogs.map((l) => [`${l.habit_id}:${l.log_date}`, l.level])
   );
+  const valueByHabitAndDate = new Map(
+    habitLogs.map((l) => [`${l.habit_id}:${l.log_date}`, l.value])
+  );
 
   return (
     <div>
@@ -3423,7 +3437,8 @@ function HabitsTab({
         Client-set colors — <span className="text-teal">teal</span>,{" "}
         <span className="text-gold">gold</span>,{" "}
         <span className="text-pink">pink</span> — whatever level they
-        assigned that day for that habit.
+        assigned that day for that habit. Quantity habits show the number
+        they logged instead.
       </p>
       {habits.length === 0 ? (
         <EmptyState
@@ -3431,33 +3446,137 @@ function HabitsTab({
           body="This client hasn't set up any personal habit tracking yet — entirely optional on their end."
         />
       ) : (
-        <Card className="mt-2 space-y-3">
-          <div className="grid grid-cols-[1fr_repeat(7,1.75rem)] items-center gap-x-1 gap-y-2 text-xs text-gray">
-            <div />
-            {last7Days.map((d) => (
-              <div key={d} className="text-center">
-                {d.slice(5)}
+        <div className="mt-2 space-y-3">
+          {habits.map((h) => (
+            <Card key={h.id} className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-sm font-medium text-ink">{h.name}</span>
+                  <Badge tone="gray">
+                    {HABIT_CATEGORIES.find((c) => c.value === h.category)?.label ?? h.category}
+                  </Badge>
+                  <span className="text-xs text-gray">{describeFrequency(h)}</span>
+                </div>
               </div>
-            ))}
-            {habits.map((h) => (
-              <Fragment key={h.id}>
-                <span className="truncate text-sm text-ink">{h.name}</span>
+              <div className="grid grid-cols-7 gap-1 text-center text-xs text-gray">
                 {last7Days.map((d) => {
+                  const due = isHabitDueOn(h, d);
                   const level = levelByHabitAndDate.get(`${h.id}:${d}`);
+                  const value = valueByHabitAndDate.get(`${h.id}:${d}`);
                   return (
-                    <div key={`${h.id}-${d}`} className="flex justify-center">
-                      <span
-                        className={`inline-block h-4 w-4 rounded-full border ${
-                          level ? WELLNESS_LEVEL_CLASS[level] : "border-grayLt bg-white"
-                        }`}
-                      />
+                    <div
+                      key={d}
+                      className={`${d === todayStr ? "font-semibold text-ink" : ""} ${
+                        due ? "" : "opacity-40"
+                      }`}
+                    >
+                      <div>{d.slice(5)}</div>
+                      {h.tracking_type === "quantity" ? (
+                        <div className="mt-1">{value ?? "–"}</div>
+                      ) : (
+                        <span
+                          className={`mt-1 inline-block h-4 w-4 rounded-full border ${
+                            level ? WELLNESS_LEVEL_CLASS[level] : "border-grayLt bg-white"
+                          }`}
+                        />
+                      )}
                     </div>
                   );
                 })}
-              </Fragment>
-            ))}
-          </div>
-        </Card>
+              </div>
+              <Collapsible label="Edit details" labelClassName="text-xs font-medium text-rose">
+                <form
+                  action={async (formData: FormData) => {
+                    "use server";
+                    await updateHabitDetailsForClient(clientId, h.id, formData);
+                  }}
+                  className="grid grid-cols-2 gap-2"
+                >
+                  <div>
+                    <label className="mb-1 block text-xs text-gray">Category</label>
+                    <Select name="category" defaultValue={h.category}>
+                      {HABIT_CATEGORIES.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-gray">Frequency</label>
+                    <Select name="frequency" defaultValue={h.frequency}>
+                      {HABIT_FREQUENCIES.map((f) => (
+                        <option key={f.value} value={f.value}>
+                          {f.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div className="col-span-2">
+                    <label className="mb-1 block text-xs text-gray">
+                      If &quot;Specific days&quot; — which ones
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      {FREQUENCY_DAY_LABELS.map((label, dow) => (
+                        <label key={dow} className="flex items-center gap-1 text-xs text-ink">
+                          <input
+                            type="checkbox"
+                            name="frequency_days"
+                            value={dow}
+                            defaultChecked={(h.frequency_days ?? []).includes(dow)}
+                            className="h-3.5 w-3.5"
+                          />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-gray">
+                      If weekly count — how many
+                    </label>
+                    <Input
+                      type="number"
+                      name="frequency_count"
+                      min={1}
+                      max={7}
+                      defaultValue={h.frequency_count ?? ""}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-gray">Tracking</label>
+                    <Select name="tracking_type" defaultValue={h.tracking_type}>
+                      <option value="check">Simple check</option>
+                      <option value="quantity">A number each day</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-gray">Target</label>
+                    <Input
+                      type="number"
+                      step="any"
+                      name="target_value"
+                      defaultValue={h.target_value ?? ""}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-gray">Unit</label>
+                    <Input name="target_unit" defaultValue={h.target_unit ?? ""} />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="mb-1 block text-xs text-gray">Notes</label>
+                    <Textarea name="instructions" rows={2} defaultValue={h.instructions ?? ""} />
+                  </div>
+                  <div className="col-span-2">
+                    <Button type="submit" variant="secondary">
+                      Save
+                    </Button>
+                  </div>
+                </form>
+              </Collapsible>
+            </Card>
+          ))}
+        </div>
       )}
     </div>
   );

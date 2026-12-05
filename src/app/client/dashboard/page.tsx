@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getMyClient } from "@/lib/current-client";
-import { respondToCounteredRequest, cancelMySession } from "@/app/client/actions";
+import {
+  respondToCounteredRequest,
+  cancelMySession,
+  cycleHabitLog,
+  logHabitQuantity,
+} from "@/app/client/actions";
 import { ConfirmButton } from "@/components/confirm-button";
 import { hoursUntilOccurrence, LATE_CANCEL_NOTICE_HOURS } from "@/lib/cancellation";
 import {
@@ -11,6 +16,7 @@ import {
   Collapsible,
   EmptyState,
   Heart,
+  Input,
   MultiProgressRing,
   PhaseBanner,
   ProgressRing,
@@ -22,10 +28,13 @@ import { formatScheduleForClient, nextSessionForClient } from "@/lib/schedule";
 import { toDateString, nowInBusinessTz } from "@/lib/timezone";
 import { makeT } from "@/lib/i18n";
 import { THEME_SWATCHES, isClientTheme } from "@/lib/theme";
+import { isHabitDueOn, quantityMeetsTarget } from "@/lib/habits";
 import type {
   BusinessSettings,
   ClientDocumentAcknowledgment,
   ClientDocumentAssignment,
+  ClientHabit,
+  ClientHabitLog,
   ClientMilestone,
   ClientMinorConsent,
   ClientSchedule,
@@ -71,6 +80,8 @@ export default async function ClientDashboard() {
     { data: weekSessions },
     { data: weekActivities },
     { data: todaysNutrition },
+    { data: habits },
+    { data: todaysHabitLogs },
   ] = await Promise.all([
     supabase
       .from("sessions")
@@ -136,6 +147,16 @@ export default async function ClientDashboard() {
       .select("id")
       .eq("client_id", me.id)
       .eq("log_date", today) as unknown as Promise<{ data: { id: string }[] | null }>,
+    supabase
+      .from("client_habits")
+      .select("*")
+      .eq("client_id", me.id)
+      .eq("active", true) as unknown as Promise<{ data: ClientHabit[] | null }>,
+    supabase
+      .from("client_habit_logs")
+      .select("*")
+      .eq("client_id", me.id)
+      .eq("log_date", today) as unknown as Promise<{ data: ClientHabitLog[] | null }>,
   ]);
 
   const { data: businessSettings } = (await supabase
@@ -278,6 +299,28 @@ export default async function ClientDashboard() {
       })
     : undefined;
 
+  // "Today's assignments" banner -- pulls today's habit(s), workout day, and
+  // nutrition task into one spot instead of requiring a trip to each tab.
+  const todaysLogByHabit = new Map((todaysHabitLogs ?? []).map((l) => [l.habit_id, l]));
+  const habitsToday = (habits ?? [])
+    .filter((h) => isHabitDueOn(h, today))
+    .map((h) => {
+      const log = todaysLogByHabit.get(h.id);
+      const done = h.tracking_type === "quantity"
+        ? quantityMeetsTarget(log?.value, h)
+        : (log?.level ?? 0) >= 1;
+      return { habit: h, log, done };
+    });
+  const todaysOccurrence = (occurrences ?? []).find((o) => o.occurrence_date === today);
+  const workoutDueToday = !me.hold_started_at && nextSession?.date === today;
+  const workoutLoggedToday = todaysOccurrence?.status === "completed";
+  const nutritionDoneToday = nutritionGoal > 0 && nutritionCount >= nutritionGoal;
+  const allAssignmentsDone =
+    habitsToday.every((h) => h.done) &&
+    (!workoutDueToday || workoutLoggedToday) &&
+    (nutritionGoal <= 0 || nutritionDoneToday);
+  const hasAnyAssignment = habitsToday.length > 0 || workoutDueToday || nutritionGoal > 0;
+
   return (
     <div className="space-y-6">
       <Link href="/client/profile">
@@ -288,6 +331,97 @@ export default async function ClientDashboard() {
           locale={me.language}
         />
       </Link>
+
+      {hasAnyAssignment ? (
+        <Card className="space-y-3">
+          <p className="text-sm font-medium text-gray">
+            <Heart className="mr-1" />
+            {t("Today's assignments")}
+          </p>
+
+          {allAssignmentsDone ? (
+            <p className="text-sm text-teal">{t("✓ All caught up for today — nice work.")}</p>
+          ) : (
+            <div className="space-y-2">
+              {workoutDueToday ? (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm text-ink">
+                    {t("Workout day")}
+                    {nextSession?.label ? ` · ${nextSession.label}` : ""}
+                  </p>
+                  {workoutLoggedToday ? (
+                    <Badge tone="teal">{t("✓ Logged")}</Badge>
+                  ) : (
+                    <Link
+                      href="/client/program"
+                      className="text-sm font-medium text-rose hover:underline"
+                    >
+                      {t("View today →")}
+                    </Link>
+                  )}
+                </div>
+              ) : null}
+
+              {nutritionGoal > 0 ? (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm text-ink">{t("Nutrition")}</p>
+                  {nutritionDoneToday ? (
+                    <Badge tone="teal">{t("✓ {count}/{goal} logged", { count: nutritionCount, goal: nutritionGoal })}</Badge>
+                  ) : (
+                    <Link
+                      href="/client/nutrition"
+                      className="text-sm font-medium text-rose hover:underline"
+                    >
+                      {t("{count}/{goal} — log a meal →", { count: nutritionCount, goal: nutritionGoal })}
+                    </Link>
+                  )}
+                </div>
+              ) : null}
+
+              {habitsToday.map(({ habit, log, done }) => (
+                <div key={habit.id} className="flex items-center justify-between gap-2">
+                  <p className="text-sm text-ink">{habit.name}</p>
+                  {done ? (
+                    <Badge tone="teal">{t("✓ Done")}</Badge>
+                  ) : habit.tracking_type === "quantity" ? (
+                    <form
+                      action={async (formData: FormData) => {
+                        "use server";
+                        const raw = String(formData.get("value") ?? "").trim();
+                        await logHabitQuantity(habit.id, today, raw ? Number(raw) : null);
+                      }}
+                      className="flex items-center gap-1"
+                    >
+                      <Input
+                        type="number"
+                        step="any"
+                        name="value"
+                        defaultValue={log?.value ?? ""}
+                        placeholder={habit.target_unit ?? t("value")}
+                        className="w-16 py-1"
+                      />
+                      <Button type="submit" variant="secondary" className="px-2 py-1 text-xs">
+                        {t("Log")}
+                      </Button>
+                    </form>
+                  ) : (
+                    <form
+                      action={async () => {
+                        "use server";
+                        await cycleHabitLog(habit.id, today);
+                      }}
+                    >
+                      <Button type="submit" variant="secondary" className="px-2 py-1 text-xs">
+                        {t("Mark done")}
+                      </Button>
+                    </form>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      ) : null}
 
       {recentlyAchieved.length > 0 ? (
         <Card className="border-gold/40 bg-gold/5">
