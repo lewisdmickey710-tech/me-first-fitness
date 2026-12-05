@@ -419,6 +419,40 @@ const ES: Record<string, string> = {
   "{n}g protein": "{n}g proteína",
   "{n}g carbs": "{n}g carbohidratos",
   "{n}g fat": "{n}g grasa",
+  "Log from a recipe": "Registrar desde una receta",
+  "My recipes →": "Mis recetas →",
+  "Choose a recipe": "Elige una receta",
+  "Servings eaten": "Porciones comidas",
+  "Log it": "Registrarlo",
+  "Save a recipe": "Guarda una receta",
+  "to log a meal you eat often in one tap instead of re-entering it every time.":
+    "para registrar una comida que comes seguido en un toque, en vez de volver a escribirla cada vez.",
+  "📋 recipe": "📋 receta",
+  "📋 {n} servings": "📋 {n} porciones",
+
+  // Recipes (client's cookbook)
+  "My recipes": "Mis recetas",
+  "Save a recipe once -- meal-prep batches, go-to meals, anything you eat more than once -- then call it back from your nutrition log instead of re-entering the macros every time.":
+    "Guarda una receta una vez -- lotes de meal-prep, comidas de siempre, cualquier cosa que comas más de una vez -- y luego vuelve a usarla desde tu registro de nutrición en vez de volver a escribir los macros cada vez.",
+  "No recipes yet": "Aún no hay recetas",
+  "Add one below -- enter the nutrition info for the whole batch and how many servings it makes, and the app works out the rest.":
+    "Añade una abajo -- ingresa la información nutricional del lote completo y cuántas porciones rinde, y la aplicación calcula el resto.",
+  "{n} servings": "{n} porciones",
+  "per serving": "por porción",
+  "Ingredients": "Ingredientes",
+  "Instructions": "Instrucciones",
+  "Edit recipe": "Editar receta",
+  "Paused recipes ({n})": "Recetas en pausa ({n})",
+  "+ Add a recipe": "+ Añadir una receta",
+  "Recipe name": "Nombre de la receta",
+  "e.g. Bean salad": "ej. Ensalada de frijoles",
+  "Servings this batch makes": "Porciones que rinde este lote",
+  "Nutrition for the whole batch -- not per serving, the app works that out":
+    "Nutrición del lote completo -- no por porción, la aplicación calcula eso",
+  "Ingredients (optional)": "Ingredientes (opcional)",
+  "One per line": "Uno por línea",
+  "Instructions (optional)": "Instrucciones (opcional)",
+  "← Back to nutrition log": "← Volver al registro de nutrición",
 
   // Check-in
   "Log a check-in": "Registrar un check-in",

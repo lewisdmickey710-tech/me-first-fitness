@@ -509,6 +509,24 @@ export interface ClientNutritionLog {
   fat_g: number | null;
   notes: string | null;
   photo_path: string | null;
+  recipe_id: string | null;
+  servings_logged: number | null;
+  created_at: string;
+}
+
+export interface ClientRecipe {
+  id: string;
+  client_id: string;
+  name: string;
+  servings: number;
+  calories: number | null;
+  protein_g: number | null;
+  carbs_g: number | null;
+  fat_g: number | null;
+  ingredients: string | null;
+  instructions: string | null;
+  notes: string | null;
+  active: boolean;
   created_at: string;
 }
 

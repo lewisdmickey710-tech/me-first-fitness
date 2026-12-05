@@ -84,6 +84,7 @@ import {
   HABIT_FREQUENCIES,
   isHabitDueOn,
 } from "@/lib/habits";
+import { perServing } from "@/lib/recipes";
 import {
   DAY_NAMES,
   formatSchedule,
@@ -116,6 +117,7 @@ import type {
   ClientHabit,
   ClientProgressPhoto,
   ClientHabitLog,
+  ClientRecipe,
   ClientIntake,
   ClientFlagOverride,
   ClientMilestone,
@@ -591,8 +593,13 @@ export default async function ClientDetailPage({
   const sevenDaysAgo = toDateString(
     new Date(nowInBusinessTz().getTime() - 6 * 86400000)
   );
-  const [{ data: habits }, { data: habitLogs }, { data: symptomLogs }, { data: nutritionLogs }] =
-    await Promise.all([
+  const [
+    { data: habits },
+    { data: habitLogs },
+    { data: symptomLogs },
+    { data: nutritionLogs },
+    { data: recipes },
+  ] = await Promise.all([
       supabase
         .from("client_habits")
         .select("*")
@@ -621,6 +628,12 @@ export default async function ClientDetailPage({
         .eq("client_id", id)
         .order("log_date", { ascending: false })
         .limit(20) as unknown as Promise<{ data: ClientNutritionLog[] | null }>,
+      supabase
+        .from("client_recipes")
+        .select("*")
+        .eq("client_id", id)
+        .eq("active", true)
+        .order("created_at") as unknown as Promise<{ data: ClientRecipe[] | null }>,
     ]);
 
   const { data: clientNotes } = (await supabase
@@ -736,6 +749,7 @@ export default async function ClientDetailPage({
           habits={habits ?? []}
           habitLogs={habitLogs ?? []}
           nutritionLogs={nutritionLogs ?? []}
+          recipes={recipes ?? []}
           symptomLogs={symptomLogs ?? []}
           symptomTrackerEnabled={client.symptom_tracker_enabled}
           replyByItemKey={replyByItemKey}
@@ -2701,6 +2715,7 @@ async function LogTab({
   habits,
   habitLogs,
   nutritionLogs,
+  recipes,
   symptomLogs,
   symptomTrackerEnabled,
   replyByItemKey,
@@ -2714,6 +2729,7 @@ async function LogTab({
   habits: ClientHabit[];
   habitLogs: ClientHabitLog[];
   nutritionLogs: ClientNutritionLog[];
+  recipes: ClientRecipe[];
   symptomLogs: SharedSymptomDayLog[];
   symptomTrackerEnabled: boolean;
   replyByItemKey: Map<string, CoachItemReply>;
@@ -3044,6 +3060,7 @@ async function LogTab({
         <Collapsible label="Nutrition (client-tracked)">
           <NutritionTab
             nutritionLogs={nutritionLogs}
+            recipes={recipes}
             supabase={supabase}
             clientId={clientId}
             replyByItemKey={replyByItemKey}
@@ -3664,11 +3681,13 @@ function SymptomsTab({ symptomLogs }: { symptomLogs: SharedSymptomDayLog[] }) {
 
 async function NutritionTab({
   nutritionLogs,
+  recipes,
   supabase,
   clientId,
   replyByItemKey,
 }: {
   nutritionLogs: ClientNutritionLog[];
+  recipes: ClientRecipe[];
   supabase: Awaited<ReturnType<typeof createClient>>;
   clientId: string;
   replyByItemKey: Map<string, CoachItemReply>;
@@ -3690,6 +3709,32 @@ async function NutritionTab({
 
   return (
     <div>
+      {recipes.length > 0 && (
+        <div className="mb-3 space-y-2">
+          <p className="text-xs text-gray">Client&apos;s saved recipes</p>
+          {recipes.map((r) => {
+            const per = perServing(r);
+            return (
+              <Card key={r.id} className="py-2">
+                <p className="text-sm font-medium text-ink">
+                  {r.name} <span className="text-xs text-gray">· {r.servings} servings</span>
+                </p>
+                <p className="mt-0.5 text-xs text-gray">
+                  per serving:{" "}
+                  {[
+                    per.calories != null ? `${per.calories} cal` : null,
+                    per.protein_g != null ? `${per.protein_g}g protein` : null,
+                    per.carbs_g != null ? `${per.carbs_g}g carbs` : null,
+                    per.fat_g != null ? `${per.fat_g}g fat` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </Card>
+            );
+          })}
+        </div>
+      )}
       {nutritionLogs.length === 0 ? (
         <EmptyState
           title="No nutrition entries yet"

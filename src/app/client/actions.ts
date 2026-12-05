@@ -22,6 +22,7 @@ import { sendPushToUser } from "@/lib/push";
 import type { PaymentSchedule, SessionEntry } from "@/lib/types";
 import { isClientTheme, type ClientTheme } from "@/lib/theme";
 import { parseHabitDetailsFormData } from "@/lib/habits";
+import { scaledNutrition } from "@/lib/recipes";
 
 const REQUEST_TYPE_LABEL: Record<string, string> = {
   session: "in-person session",
@@ -2031,6 +2032,156 @@ export async function deleteNutritionLog(logId: string) {
     .delete()
     .eq("id", logId)
     .eq("client_id", me.id);
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/client/nutrition");
+}
+
+function parseRecipeFormData(formData: FormData) {
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) throw new Error("Name is required.");
+
+  const servingsRaw = String(formData.get("servings") ?? "").trim();
+  const servings = servingsRaw ? Number(servingsRaw) : 1;
+  if (!Number.isFinite(servings) || servings <= 0) {
+    throw new Error("Servings must be a positive number.");
+  }
+
+  const numOrNull = (key: string) => {
+    const raw = String(formData.get(key) ?? "").trim();
+    return raw ? Number(raw) : null;
+  };
+  const textOrNull = (key: string) => {
+    const raw = String(formData.get(key) ?? "").trim();
+    return raw || null;
+  };
+
+  return {
+    name,
+    servings,
+    calories: numOrNull("calories"),
+    protein_g: numOrNull("protein_g"),
+    carbs_g: numOrNull("carbs_g"),
+    fat_g: numOrNull("fat_g"),
+    ingredients: textOrNull("ingredients"),
+    instructions: textOrNull("instructions"),
+    notes: textOrNull("notes"),
+  };
+}
+
+// Builds the client's own "cookbook" -- nutrition for the whole batch as
+// entered (not pre-divided into per-serving), so a meal prepped once can
+// be called back on any day it's eaten instead of re-typing every macro.
+export async function addRecipe(formData: FormData) {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const details = parseRecipeFormData(formData);
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("client_recipes")
+    .insert({ client_id: me.id, ...details });
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/client/recipes");
+  revalidatePath("/client/nutrition");
+}
+
+export async function updateRecipe(recipeId: string, formData: FormData) {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const details = parseRecipeFormData(formData);
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("client_recipes")
+    .update(details)
+    .eq("id", recipeId)
+    .eq("client_id", me.id);
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/client/recipes");
+  revalidatePath("/client/nutrition");
+}
+
+// Soft-archives a recipe instead of deleting it -- same reasoning as
+// habits: past nutrition logs that were logged from it keep their own
+// snapshot values regardless, but there's no reason to lose the recipe
+// itself just because it's not in current rotation.
+export async function archiveRecipe(recipeId: string) {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("client_recipes")
+    .update({ active: false })
+    .eq("id", recipeId)
+    .eq("client_id", me.id);
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/client/recipes");
+  revalidatePath("/client/nutrition");
+}
+
+export async function unarchiveRecipe(recipeId: string) {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("client_recipes")
+    .update({ active: true })
+    .eq("id", recipeId)
+    .eq("client_id", me.id);
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/client/recipes");
+  revalidatePath("/client/nutrition");
+}
+
+// Calling back a saved recipe instead of re-entering every macro -- logs
+// `servings_eaten` worth of it as a nutrition log entry. The entry stores
+// the computed snapshot (see scaledNutrition), not a live reference, so
+// it stays accurate even if the recipe is edited or archived later.
+export async function logNutritionFromRecipe(formData: FormData) {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const recipeId = String(formData.get("recipe_id") ?? "");
+  const logDate = String(formData.get("log_date") ?? "");
+  if (!recipeId || !logDate) throw new Error("Pick a recipe and a date.");
+
+  const servingsRaw = String(formData.get("servings_eaten") ?? "").trim();
+  const servingsEaten = servingsRaw ? Number(servingsRaw) : 1;
+  if (!Number.isFinite(servingsEaten) || servingsEaten <= 0) {
+    throw new Error("Servings must be a positive number.");
+  }
+
+  const supabase = await createClient();
+  const { data: recipe, error: recipeError } = await supabase
+    .from("client_recipes")
+    .select("servings, calories, protein_g, carbs_g, fat_g, name")
+    .eq("id", recipeId)
+    .eq("client_id", me.id)
+    .maybeSingle();
+  if (recipeError) throw new Error(recipeError.message);
+  if (!recipe) throw new Error("Recipe not found.");
+
+  const nutrition = scaledNutrition(recipe, servingsEaten);
+  const mealLabel = String(formData.get("meal_label") ?? "").trim() || recipe.name;
+
+  const { error } = await supabase.from("client_nutrition_logs").insert({
+    client_id: me.id,
+    log_date: logDate,
+    meal_label: mealLabel,
+    recipe_id: recipeId,
+    servings_logged: servingsEaten,
+    calories: nutrition.calories,
+    protein_g: nutrition.protein_g,
+    carbs_g: nutrition.carbs_g,
+    fat_g: nutrition.fat_g,
+  });
   if (error) throw new Error(error.message);
 
   revalidatePath("/client/nutrition");

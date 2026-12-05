@@ -1,12 +1,13 @@
+import Link from "next/link";
 import { BackLink } from "@/components/back-link";
 import { createClient } from "@/lib/supabase/server";
 import { getMyClient } from "@/lib/current-client";
-import { deleteNutritionLog } from "@/app/client/actions";
-import { Card, EmptyState, Heart } from "@/components/ui";
+import { deleteNutritionLog, logNutritionFromRecipe } from "@/app/client/actions";
+import { Badge, Button, Card, EmptyState, Heart, Input, Select } from "@/components/ui";
 import { toDateString, nowInBusinessTz } from "@/lib/timezone";
 import { makeT } from "@/lib/i18n";
 import { ItemReplyDisplay } from "@/components/item-reply-display";
-import type { ClientNutritionLog, CoachItemReply } from "@/lib/types";
+import type { ClientNutritionLog, ClientRecipe, CoachItemReply } from "@/lib/types";
 import { NutritionLogForm } from "@/app/client/nutrition/NutritionLogForm";
 
 export default async function ClientNutritionPage() {
@@ -31,6 +32,13 @@ export default async function ClientNutritionPage() {
     .eq("client_id", me.id)
     .order("log_date", { ascending: false })
     .limit(20)) as { data: ClientNutritionLog[] | null };
+
+  const { data: recipes } = (await supabase
+    .from("client_recipes")
+    .select("*")
+    .eq("client_id", me.id)
+    .eq("active", true)
+    .order("name")) as { data: ClientRecipe[] | null };
 
   const { data: itemReplies } = (await supabase
     .from("coach_item_replies")
@@ -77,6 +85,58 @@ export default async function ClientNutritionPage() {
         </Card>
       ) : null}
 
+      {(recipes ?? []).length > 0 ? (
+        <Card className="space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-medium text-ink">{t("Log from a recipe")}</p>
+            <Link href="/client/recipes" className="text-xs text-rose hover:underline">
+              {t("My recipes →")}
+            </Link>
+          </div>
+          <form
+            action={async (formData: FormData) => {
+              "use server";
+              await logNutritionFromRecipe(formData);
+            }}
+            className="grid grid-cols-2 gap-3"
+          >
+            <div className="col-span-2">
+              <label className="mb-1 block text-xs text-gray">{t("Recipe")}</label>
+              <Select name="recipe_id" required defaultValue="">
+                <option value="" disabled>
+                  {t("Choose a recipe")}
+                </option>
+                {recipes!.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-gray">{t("Servings eaten")}</label>
+              <Input type="number" step="any" min={0.1} name="servings_eaten" defaultValue={1} />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-gray">{t("Date")}</label>
+              <Input type="date" name="log_date" required defaultValue={todayStr} />
+            </div>
+            <div className="col-span-2">
+              <Button type="submit" variant="secondary">
+                {t("Log it")}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      ) : (
+        <p className="text-xs text-gray">
+          <Link href="/client/recipes" className="text-rose hover:underline">
+            {t("Save a recipe")}
+          </Link>{" "}
+          {t("to log a meal you eat often in one tap instead of re-entering it every time.")}
+        </p>
+      )}
+
       <NutritionLogForm clientId={me.id} todayStr={todayStr} locale={me.language} />
 
       {(nutritionLogs ?? []).length > 0 ? (
@@ -88,19 +148,28 @@ export default async function ClientNutritionPage() {
                   {n.log_date}
                   {n.meal_label ? ` · ${n.meal_label}` : ""}
                 </p>
-                <form
-                  action={async () => {
-                    "use server";
-                    await deleteNutritionLog(n.id);
-                  }}
-                >
-                  <button
-                    type="submit"
-                    className="text-xs text-gray hover:text-pink"
+                <div className="flex items-center gap-2">
+                  {n.recipe_id ? (
+                    <Badge tone="teal">
+                      {n.servings_logged
+                        ? t("📋 {n} servings", { n: n.servings_logged })
+                        : t("📋 recipe")}
+                    </Badge>
+                  ) : null}
+                  <form
+                    action={async () => {
+                      "use server";
+                      await deleteNutritionLog(n.id);
+                    }}
                   >
-                    {t("Delete")}
-                  </button>
-                </form>
+                    <button
+                      type="submit"
+                      className="text-xs text-gray hover:text-pink"
+                    >
+                      {t("Delete")}
+                    </button>
+                  </form>
+                </div>
               </div>
               {n.photo_path && photoUrlByPath.has(n.photo_path) ? (
                 // eslint-disable-next-line @next/next/no-img-element

@@ -742,6 +742,7 @@ export default async function ClientDashboard() {
       <Collapsible label={t("More")} labelClassName="text-sm font-medium text-gray">
         <div className="rounded-xl border border-grayLt bg-white px-4">
           <MoreLink href="/client/checkin" label={t("Log a daily check-in")} />
+          <MoreLink href="/client/recipes" label={t("My recipes")} />
           <MoreLink href="/client/milestones" label={t("Milestones")} />
           <MoreLink href="/client/guide" label={t("Wellness guide")} />
           <MoreLink
