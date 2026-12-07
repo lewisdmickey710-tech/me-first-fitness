@@ -284,7 +284,7 @@ export async function GET(request: Request) {
         await sendPushToUser(supabase, coachUserId, {
           title: `${event.title} is tomorrow`,
           body: coachWhenText,
-          url: "/coach/classes",
+          url: "/coach/activity",
         });
       }
 
@@ -1138,7 +1138,7 @@ export async function GET(request: Request) {
           await sendPushToUser(supabase, coachUserId, {
             title: "Good morning ☀️",
             body: bodyLines.join(" "),
-            url: "/coach/dashboard",
+            url: "/coach/activity",
           });
           morningDigestSent = true;
         }

@@ -14,6 +14,7 @@ export default function CoachLayout({
         settingsHref="/coach/settings"
         links={[
           { href: "/coach/dashboard", label: "Motherboard" },
+          { href: "/coach/activity", label: "Activity" },
           { href: "/coach/roster", label: "All Clients" },
           { href: "/coach/digest", label: "Digest" },
           { href: "/coach/schedule", label: "Schedule" },

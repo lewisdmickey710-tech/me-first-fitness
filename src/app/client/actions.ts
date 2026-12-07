@@ -493,7 +493,7 @@ export async function submitRequest(formData: FormData) {
             ? `${me.name} wants to reschedule`
             : `New request from ${me.name}`,
           body: whenText,
-          url: "/coach/schedule",
+          url: "/coach/activity",
         });
       }
     } catch (emailError) {
@@ -566,7 +566,7 @@ export async function submitClassInterest(eventId: string) {
       await sendPushToUser(admin, coachUserId, {
         title: `${me.name} is interested in ${event.title}`,
         body: whenText,
-        url: "/coach/classes",
+        url: "/coach/activity",
       });
     }
   } catch (notifyError) {
@@ -776,7 +776,7 @@ export async function cancelMySession(
       await sendPushToUser(admin, coachUserId, {
         title: `${me.name} cancelled`,
         body: whenText,
-        url: "/coach/schedule",
+        url: "/coach/activity",
       });
     }
   } catch (notifyError) {
