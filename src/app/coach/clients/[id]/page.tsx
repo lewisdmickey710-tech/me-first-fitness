@@ -82,6 +82,7 @@ import {
   FREQUENCY_DAY_LABELS,
   HABIT_CATEGORIES,
   HABIT_FREQUENCIES,
+  HABIT_TIMES_OF_DAY,
   isHabitDueOn,
 } from "@/lib/habits";
 import { perServing } from "@/lib/recipes";
@@ -3473,6 +3474,7 @@ function HabitsTab({
                     {HABIT_CATEGORIES.find((c) => c.value === h.category)?.label ?? h.category}
                   </Badge>
                   <span className="text-xs text-gray">{describeFrequency(h)}</span>
+                  {h.time_of_day === "evening" ? <Badge tone="purple">🌙 Evening</Badge> : null}
                 </div>
               </div>
               <div className="grid grid-cols-7 gap-1 text-center text-xs text-gray">
@@ -3579,6 +3581,20 @@ function HabitsTab({
                   <div>
                     <label className="mb-1 block text-xs text-gray">Unit</label>
                     <Input name="target_unit" defaultValue={h.target_unit ?? ""} />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="mb-1 block text-xs text-gray">When</label>
+                    <Select name="time_of_day" defaultValue={h.time_of_day}>
+                      {HABIT_TIMES_OF_DAY.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </Select>
+                    <p className="mt-1 text-xs text-gray">
+                      An evening/nighttime routine prompts the client the next morning about
+                      last night, not today.
+                    </p>
                   </div>
                   <div className="col-span-2">
                     <label className="mb-1 block text-xs text-gray">Notes</label>

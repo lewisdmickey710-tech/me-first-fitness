@@ -28,7 +28,7 @@ import { formatScheduleForClient, nextSessionForClient } from "@/lib/schedule";
 import { toDateString, nowInBusinessTz } from "@/lib/timezone";
 import { makeT } from "@/lib/i18n";
 import { THEME_SWATCHES, isClientTheme } from "@/lib/theme";
-import { isHabitDueOn, quantityMeetsTarget } from "@/lib/habits";
+import { isHabitDueOn, quantityMeetsTarget, referenceDateForHabit } from "@/lib/habits";
 import type {
   BusinessSettings,
   ClientDocumentAcknowledgment,
@@ -61,6 +61,7 @@ export default async function ClientDashboard() {
   const supabase = await createClient();
 
   const today = toDateString(nowInBusinessTz());
+  const yesterday = toDateString(new Date(nowInBusinessTz().getTime() - 86400000));
   const weekStartDate = new Date(`${today}T00:00:00Z`);
   weekStartDate.setUTCDate(weekStartDate.getUTCDate() - weekStartDate.getUTCDay());
   const weekStart = toDateString(weekStartDate);
@@ -81,7 +82,7 @@ export default async function ClientDashboard() {
     { data: weekActivities },
     { data: todaysNutrition },
     { data: habits },
-    { data: todaysHabitLogs },
+    { data: recentHabitLogs },
   ] = await Promise.all([
     supabase
       .from("sessions")
@@ -152,11 +153,15 @@ export default async function ClientDashboard() {
       .select("*")
       .eq("client_id", me.id)
       .eq("active", true) as unknown as Promise<{ data: ClientHabit[] | null }>,
+    // Yesterday's row is needed alongside today's so an 'evening' habit
+    // (see referenceDateForHabit) can be checked against last night's log,
+    // not a night that hasn't happened yet.
     supabase
       .from("client_habit_logs")
       .select("*")
       .eq("client_id", me.id)
-      .eq("log_date", today) as unknown as Promise<{ data: ClientHabitLog[] | null }>,
+      .gte("log_date", yesterday)
+      .lte("log_date", today) as unknown as Promise<{ data: ClientHabitLog[] | null }>,
   ]);
 
   const { data: businessSettings } = (await supabase
@@ -301,15 +306,21 @@ export default async function ClientDashboard() {
 
   // "Today's assignments" banner -- pulls today's habit(s), workout day, and
   // nutrition task into one spot instead of requiring a trip to each tab.
-  const todaysLogByHabit = new Map((todaysHabitLogs ?? []).map((l) => [l.habit_id, l]));
+  // An 'evening' habit's reference date is shifted back to yesterday (see
+  // referenceDateForHabit) -- checking in the next morning should prompt
+  // about last night, not a night that hasn't happened yet.
+  const habitLogByKey = new Map(
+    (recentHabitLogs ?? []).map((l) => [`${l.habit_id}:${l.log_date}`, l])
+  );
   const habitsToday = (habits ?? [])
-    .filter((h) => isHabitDueOn(h, today))
-    .map((h) => {
-      const log = todaysLogByHabit.get(h.id);
-      const done = h.tracking_type === "quantity"
-        ? quantityMeetsTarget(log?.value, h)
+    .map((h) => ({ habit: h, refDate: referenceDateForHabit(h, today, yesterday) }))
+    .filter(({ habit, refDate }) => isHabitDueOn(habit, refDate))
+    .map(({ habit, refDate }) => {
+      const log = habitLogByKey.get(`${habit.id}:${refDate}`);
+      const done = habit.tracking_type === "quantity"
+        ? quantityMeetsTarget(log?.value, habit)
         : (log?.level ?? 0) >= 1;
-      return { habit: h, log, done };
+      return { habit, refDate, log, done };
     });
   const todaysOccurrence = (occurrences ?? []).find((o) => o.occurrence_date === today);
   const workoutDueToday = !me.hold_started_at && nextSession?.date === today;
@@ -378,9 +389,14 @@ export default async function ClientDashboard() {
                 </div>
               ) : null}
 
-              {habitsToday.map(({ habit, log, done }) => (
+              {habitsToday.map(({ habit, refDate, log, done }) => (
                 <div key={habit.id} className="flex items-center justify-between gap-2">
-                  <p className="text-sm text-ink">{habit.name}</p>
+                  <p className="text-sm text-ink">
+                    {habit.name}
+                    {refDate !== today ? (
+                      <span className="ml-1 text-xs text-gray">{t("(last night)")}</span>
+                    ) : null}
+                  </p>
                   {done ? (
                     <Badge tone="teal">{t("✓ Done")}</Badge>
                   ) : habit.tracking_type === "quantity" ? (
@@ -388,7 +404,7 @@ export default async function ClientDashboard() {
                       action={async (formData: FormData) => {
                         "use server";
                         const raw = String(formData.get("value") ?? "").trim();
-                        await logHabitQuantity(habit.id, today, raw ? Number(raw) : null);
+                        await logHabitQuantity(habit.id, refDate, raw ? Number(raw) : null);
                       }}
                       className="flex items-center gap-1"
                     >
@@ -408,7 +424,7 @@ export default async function ClientDashboard() {
                     <form
                       action={async () => {
                         "use server";
-                        await cycleHabitLog(habit.id, today);
+                        await cycleHabitLog(habit.id, refDate);
                       }}
                     >
                       <Button type="submit" variant="secondary" className="px-2 py-1 text-xs">

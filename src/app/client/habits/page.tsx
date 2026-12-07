@@ -8,6 +8,7 @@ import {
   cycleHabitLog,
   logHabitQuantity,
   unarchiveHabit,
+  updateHabit,
   upsertHabitLogNote,
 } from "@/app/client/actions";
 import { Badge, Button, Card, Collapsible, EmptyState, Heart, Input, Select, Textarea } from "@/components/ui";
@@ -20,6 +21,7 @@ import {
   FREQUENCY_DAY_LABELS,
   HABIT_CATEGORIES,
   HABIT_FREQUENCIES,
+  HABIT_TIMES_OF_DAY,
   isHabitDueOn,
   quantityMeetsTarget,
   weeklyCountProgress,
@@ -184,6 +186,9 @@ export default async function ClientHabitsPage({
                         {t(HABIT_CATEGORIES.find((c) => c.value === habit.category)?.label ?? habit.category)}
                       </Badge>
                       <span className="text-xs text-gray">{describeFrequency(habit)}</span>
+                      {habit.time_of_day === "evening" ? (
+                        <Badge tone="purple">🌙 {t("Evening")}</Badge>
+                      ) : null}
                       {weeklyProgress ? (
                         <Badge tone="gold">
                           {weeklyProgress.done}/{weeklyProgress.target} {t("this week")}
@@ -321,6 +326,21 @@ export default async function ClientHabitsPage({
                     {t("Save")}
                   </Button>
                 </form>
+
+                <Collapsible label={t("Edit habit")} labelClassName="text-xs font-medium text-rose">
+                  <form
+                    action={async (formData: FormData) => {
+                      "use server";
+                      await updateHabit(habit.id, formData);
+                    }}
+                    className="space-y-3"
+                  >
+                    <HabitDetailsFields t={t} defaultValues={habit} />
+                    <Button type="submit" variant="secondary">
+                      {t("Save")}
+                    </Button>
+                  </form>
+                </Collapsible>
               </Card>
             );
           })}
@@ -358,73 +378,7 @@ export default async function ClientHabitsPage({
           >
             <Input name="name" placeholder={t("New habit (e.g. stretch before bed)")} required />
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-1 block text-xs text-gray">{t("Category")}</label>
-                <Select name="category" defaultValue="other">
-                  {HABIT_CATEGORIES.map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {t(c.label)}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-gray">{t("Frequency")}</label>
-                <Select name="frequency" defaultValue="daily">
-                  {HABIT_FREQUENCIES.map((f) => (
-                    <option key={f.value} value={f.value}>
-                      {t(f.label)}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs text-gray">
-                {t("If \"Specific days\" — which ones")}
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {FREQUENCY_DAY_LABELS.map((label, dow) => (
-                  <label key={dow} className="flex items-center gap-1 text-xs text-ink">
-                    <input type="checkbox" name="frequency_days" value={dow} className="h-3.5 w-3.5" />
-                    {t(label)}
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs text-gray">
-                {t("If \"A number of times per week\" — how many")}
-              </label>
-              <Input type="number" name="frequency_count" min={1} max={7} placeholder={t("e.g. 3")} className="w-24" />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs text-gray">{t("Tracking")}</label>
-              <Select name="tracking_type" defaultValue="check">
-                <option value="check">{t("Simple check (done / not done, or mild to severe)")}</option>
-                <option value="quantity">{t("A number each day (e.g. glasses of water)")}</option>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-1 block text-xs text-gray">{t("Target (quantity habits only)")}</label>
-                <Input type="number" step="any" name="target_value" placeholder={t("e.g. 8")} />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-gray">{t("Unit")}</label>
-                <Input name="target_unit" placeholder={t("e.g. glasses")} />
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs text-gray">{t("Notes to yourself (optional)")}</label>
-              <Textarea name="instructions" rows={2} placeholder={t("Any detail that helps you remember what this means")} />
-            </div>
+            <HabitDetailsFields t={t} />
 
             <Button type="submit" variant="secondary">
               {t("Add")}
@@ -433,5 +387,129 @@ export default async function ClientHabitsPage({
         </Collapsible>
       </Card>
     </div>
+  );
+}
+
+// Shared by the add form and each habit's edit form -- everything
+// parseHabitDetailsFormData reads except name, which only the add form
+// sets.
+function HabitDetailsFields({
+  t,
+  defaultValues,
+}: {
+  t: (key: string, vars?: Record<string, string | number>) => string;
+  defaultValues?: ClientHabit;
+}) {
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="mb-1 block text-xs text-gray">{t("Category")}</label>
+          <Select name="category" defaultValue={defaultValues?.category ?? "other"}>
+            {HABIT_CATEGORIES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {t(c.label)}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs text-gray">{t("Frequency")}</label>
+          <Select name="frequency" defaultValue={defaultValues?.frequency ?? "daily"}>
+            {HABIT_FREQUENCIES.map((f) => (
+              <option key={f.value} value={f.value}>
+                {t(f.label)}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </div>
+
+      <div>
+        <label className="mb-1 block text-xs text-gray">
+          {t("If \"Specific days\" — which ones")}
+        </label>
+        <div className="flex flex-wrap gap-2">
+          {FREQUENCY_DAY_LABELS.map((label, dow) => (
+            <label key={dow} className="flex items-center gap-1 text-xs text-ink">
+              <input
+                type="checkbox"
+                name="frequency_days"
+                value={dow}
+                defaultChecked={(defaultValues?.frequency_days ?? []).includes(dow)}
+                className="h-3.5 w-3.5"
+              />
+              {t(label)}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <label className="mb-1 block text-xs text-gray">
+          {t("If \"A number of times per week\" — how many")}
+        </label>
+        <Input
+          type="number"
+          name="frequency_count"
+          min={1}
+          max={7}
+          placeholder={t("e.g. 3")}
+          defaultValue={defaultValues?.frequency_count ?? ""}
+          className="w-24"
+        />
+      </div>
+
+      <div>
+        <label className="mb-1 block text-xs text-gray">{t("Tracking")}</label>
+        <Select name="tracking_type" defaultValue={defaultValues?.tracking_type ?? "check"}>
+          <option value="check">{t("Simple check (done / not done, or mild to severe)")}</option>
+          <option value="quantity">{t("A number each day (e.g. glasses of water)")}</option>
+        </Select>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="mb-1 block text-xs text-gray">{t("Target (quantity habits only)")}</label>
+          <Input
+            type="number"
+            step="any"
+            name="target_value"
+            placeholder={t("e.g. 8")}
+            defaultValue={defaultValues?.target_value ?? ""}
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs text-gray">{t("Unit")}</label>
+          <Input name="target_unit" placeholder={t("e.g. glasses")} defaultValue={defaultValues?.target_unit ?? ""} />
+        </div>
+      </div>
+
+      <div>
+        <label className="mb-1 block text-xs text-gray">{t("When")}</label>
+        <Select name="time_of_day" defaultValue={defaultValues?.time_of_day ?? "anytime"}>
+          {HABIT_TIMES_OF_DAY.map((o) => (
+            <option key={o.value} value={o.value}>
+              {t(o.label)}
+            </option>
+          ))}
+        </Select>
+        <p className="mt-1 text-xs text-gray">
+          {t(
+            "An evening/nighttime routine shows up on your dashboard the next morning as last night's, not today's -- so you're reminded about the night that already happened."
+          )}
+        </p>
+      </div>
+
+      <div>
+        <label className="mb-1 block text-xs text-gray">{t("Notes to yourself (optional)")}</label>
+        <Textarea
+          name="instructions"
+          rows={2}
+          placeholder={t("Any detail that helps you remember what this means")}
+          defaultValue={defaultValues?.instructions ?? ""}
+        />
+      </div>
+    </>
   );
 }

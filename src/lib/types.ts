@@ -446,6 +446,11 @@ export type HabitCategory =
   | "other";
 export type HabitTrackingType = "check" | "quantity";
 export type HabitFrequency = "daily" | "weekdays" | "specific_days" | "weekly_count";
+// 'evening' habits (a nighttime routine) are due the night of, but aren't
+// logged until after -- the dashboard shifts its due-date back one day so
+// a client checking in the next morning is prompted about last night,
+// not a night that hasn't happened yet.
+export type HabitTimeOfDay = "anytime" | "evening";
 
 export interface ClientHabit {
   id: string;
@@ -462,6 +467,7 @@ export interface ClientHabit {
   frequency_count: number | null;
   instructions: string | null;
   created_by: "coach" | "client";
+  time_of_day: HabitTimeOfDay;
 }
 
 export interface ClientHabitLog {

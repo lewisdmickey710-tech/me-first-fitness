@@ -1670,6 +1670,27 @@ export async function addHabit(formData: FormData) {
   revalidatePath("/client/dashboard");
 }
 
+// Lets a client fill in or change a habit's details after the fact --
+// same fields and parsing as the add form, just targeting an existing
+// row. Mirrors the coach's own updateHabitDetailsForClient so the two
+// can't drift apart on what's editable.
+export async function updateHabit(habitId: string, formData: FormData) {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const details = parseHabitDetailsFormData(formData);
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("client_habits")
+    .update(details)
+    .eq("id", habitId)
+    .eq("client_id", me.id);
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/client/habits");
+  revalidatePath("/client/dashboard");
+}
+
 // Soft-archives a habit instead of deleting it, so its history (logs,
 // streaks) survives if the client ever wants to pick it back up -- same
 // reasoning as pausing elsewhere in the app rather than destroying data.

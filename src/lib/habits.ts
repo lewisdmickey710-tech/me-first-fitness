@@ -1,4 +1,10 @@
-import type { ClientHabit, HabitCategory, HabitFrequency, HabitTrackingType } from "@/lib/types";
+import type {
+  ClientHabit,
+  HabitCategory,
+  HabitFrequency,
+  HabitTimeOfDay,
+  HabitTrackingType,
+} from "@/lib/types";
 
 export const HABIT_CATEGORIES: { value: HabitCategory; label: string }[] = [
   { value: "movement", label: "Movement" },
@@ -18,6 +24,11 @@ export const HABIT_FREQUENCIES: { value: HabitFrequency; label: string }[] = [
 
 export const FREQUENCY_DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+export const HABIT_TIMES_OF_DAY: { value: HabitTimeOfDay; label: string }[] = [
+  { value: "anytime", label: "Anytime" },
+  { value: "evening", label: "Evening / nighttime routine" },
+];
+
 // Shared parsing for the habit edit form (category/tracking type/target/
 // frequency/instructions) -- used by both the coach's and the client's own
 // update-habit actions so the two can't quietly drift apart. Deliberately
@@ -31,7 +42,13 @@ export function parseHabitDetailsFormData(formData: FormData): {
   frequency_days: number[] | null;
   frequency_count: number | null;
   instructions: string | null;
+  time_of_day: HabitTimeOfDay;
 } {
+  const timeOfDayRaw = String(formData.get("time_of_day") ?? "anytime");
+  const time_of_day = (HABIT_TIMES_OF_DAY.some((t) => t.value === timeOfDayRaw)
+    ? timeOfDayRaw
+    : "anytime") as HabitTimeOfDay;
+
   const categoryRaw = String(formData.get("category") ?? "other");
   const category = (HABIT_CATEGORIES.some((c) => c.value === categoryRaw)
     ? categoryRaw
@@ -74,7 +91,21 @@ export function parseHabitDetailsFormData(formData: FormData): {
     frequency_days,
     frequency_count,
     instructions,
+    time_of_day,
   };
+}
+
+// Which calendar date a habit's "due today" slot actually refers to.
+// An 'evening' habit happens the night of, but isn't logged until after,
+// so checking in the next morning should be prompted about last night
+// (yesterday), not a night that hasn't happened yet -- every other
+// habit just uses today, same as always.
+export function referenceDateForHabit(
+  habit: Pick<ClientHabit, "time_of_day">,
+  todayStr: string,
+  yesterdayStr: string
+): string {
+  return habit.time_of_day === "evening" ? yesterdayStr : todayStr;
 }
 
 // Day-of-week convention throughout (0 = Sunday .. 6 = Saturday), same as
