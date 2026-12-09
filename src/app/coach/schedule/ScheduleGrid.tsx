@@ -98,6 +98,19 @@ export interface RequestChip {
   status: "pending" | "countered";
 }
 
+// A lead's confirmed assessment appointment -- a real booking (see
+// confirmLeadAssessment), not a request waiting on a decision, so it
+// renders as its own solid block rather than reusing the request chip's
+// purple. Not reschedulable/cancellable from here -- that happens on the
+// lead's own page -- so it's just a view-and-link-through block.
+export interface LeadAssessmentBlock {
+  leadId: string;
+  leadName: string;
+  date: string;
+  timeOfDay: string;
+  durationMinutes: number;
+}
+
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/);
   return parts.length > 1
@@ -129,6 +142,7 @@ export function ScheduleGrid({
   availability,
   blocks,
   bookings,
+  leadAssessments,
   requests,
   clients,
   prevWeekHref,
@@ -145,6 +159,7 @@ export function ScheduleGrid({
   availability: AvailabilityWindow[];
   blocks: BlockRow[];
   bookings: DayBooking[];
+  leadAssessments: LeadAssessmentBlock[];
   requests: RequestChip[];
   clients: { id: string; name: string; paymentSchedule: PaymentSchedule | null }[];
   prevWeekHref: string;
@@ -288,6 +303,20 @@ export function ScheduleGrid({
     );
   }
 
+  // A confirmed lead assessment occupies its slot the same as a real
+  // booking would, for conflict-checking purposes -- a new client booking
+  // shouldn't land on top of one unnoticed.
+  function leadAssessmentAt(date: string, slot: number): LeadAssessmentBlock | null {
+    const t = toMinutes(BOUNDARIES[slot]);
+    return (
+      leadAssessments.find((a) => {
+        if (a.date !== date) return false;
+        const start = toMinutes(a.timeOfDay);
+        return t >= start && t < start + a.durationMinutes;
+      }) ?? null
+    );
+  }
+
   function isAvailable(date: string, dayOfWeek: number, slot: number): boolean {
     // Matches submitRequest's actual gating: nothing configured anywhere
     // means every day is wide open, but once any window exists, a day
@@ -351,7 +380,7 @@ export function ScheduleGrid({
     // 30-minute request dropped at 9:00 needs 9:00-9:15 both free.
     const spanSlots = Math.max(1, Math.round(req.durationMinutes / STEP_MIN));
     for (let i = 0; i < spanSlots; i++) {
-      if (blockAt(date, slot + i) || bookingAt(date, slot + i)) {
+      if (blockAt(date, slot + i) || bookingAt(date, slot + i) || leadAssessmentAt(date, slot + i)) {
         setError("That time is already blocked or booked — pick another slot.");
         return;
       }
@@ -373,11 +402,19 @@ export function ScheduleGrid({
     return bookings.filter((b) => b.date === date);
   }
 
+  function leadAssessmentsForDay(date: string): LeadAssessmentBlock[] {
+    return leadAssessments.filter((a) => a.date === date);
+  }
+
   // Pixel geometry (in the same SLOT_HEIGHT-per-slot units the grid
-  // already uses) for a single merged booking block, clamped to the
-  // visible HOUR_START-HOUR_END window so a session starting or ending
-  // outside it doesn't overflow the day column.
-  function bookingGeometry(b: DayBooking): { top: number; height: number } | null {
+  // already uses) for a single merged block, clamped to the visible
+  // HOUR_START-HOUR_END window so something starting or ending outside it
+  // doesn't overflow the day column. Shared by bookings and lead
+  // assessment blocks -- both are just a start time + a duration.
+  function blockGeometry(b: {
+    timeOfDay: string;
+    durationMinutes: number;
+  }): { top: number; height: number } | null {
     const startSlot = Math.round((toMinutes(b.timeOfDay) - HOUR_START * 60) / STEP_MIN);
     const spanSlots = Math.max(1, Math.round(b.durationMinutes / STEP_MIN));
     const start = Math.max(0, Math.min(startSlot, SLOT_COUNT));
@@ -400,7 +437,7 @@ export function ScheduleGrid({
       const blocked = blockAt(date, slot + i);
       const existing = bookingAt(date, slot + i);
       const isOwnSlot = existing && existing.clientId === b.clientId && existing.date === b.date;
-      if (blocked || (existing && !isOwnSlot)) {
+      if (blocked || (existing && !isOwnSlot) || leadAssessmentAt(date, slot + i)) {
         setError("That time is already blocked or booked — pick another slot.");
         return;
       }
@@ -661,6 +698,7 @@ export function ScheduleGrid({
               {Array.from({ length: SLOT_COUNT }, (_, slot) => {
                 const block = blockAt(day.date, slot);
                 const booking = bookingAt(day.date, slot);
+                const leadAssessment = leadAssessmentAt(day.date, slot);
                 const req = requestAt(day.date, slot);
                 const available = isAvailable(day.date, day.dayOfWeek, slot);
                 const isSelected = req?.id === selectedRequestId;
@@ -686,7 +724,7 @@ export function ScheduleGrid({
                         return;
                       }
                       if (pickedUpBooking) {
-                        if (block || booking) {
+                        if (block || booking || leadAssessment) {
                           setError("That time is already blocked or booked — pick another slot.");
                           return;
                         }
@@ -696,14 +734,14 @@ export function ScheduleGrid({
                       if (pickedUpRequestId) {
                         const pickedReq = requests.find((r) => r.id === pickedUpRequestId);
                         if (!pickedReq) return;
-                        if (block || booking) {
+                        if (block || booking || leadAssessment) {
                           setError("That time is already blocked or booked — pick another slot.");
                           return;
                         }
                         proposeTime(pickedReq, day.date, slot);
                         return;
                       }
-                      if (block || booking || day.date < todayStr) return;
+                      if (block || booking || leadAssessment || day.date < todayStr) return;
                       openNewBooking(day.date, slot);
                     }}
                     title={
@@ -715,7 +753,9 @@ export function ScheduleGrid({
                             }`
                           : booking
                             ? booking.clientName
-                            : formatTimeOfDay(BOUNDARIES[slot])
+                            : leadAssessment
+                              ? `${leadAssessment.leadName} — lead assessment`
+                              : formatTimeOfDay(BOUNDARIES[slot])
                     }
                     className={`block w-full border-x border-grayLt text-[9px] leading-none ${text} ${bg} ${
                       hourLine ? "border-t border-t-grayLt" : "border-t border-t-grayLt/30"
@@ -732,7 +772,7 @@ export function ScheduleGrid({
               })}
 
               {bookingsForDay(day.date).map((b) => {
-                const geometry = bookingGeometry(b);
+                const geometry = blockGeometry(b);
                 if (!geometry) return null;
                 if (b.isHeld) {
                   return (
@@ -803,6 +843,22 @@ export function ScheduleGrid({
                   </div>
                 );
               })}
+
+              {leadAssessmentsForDay(day.date).map((a) => {
+                const geometry = blockGeometry(a);
+                if (!geometry) return null;
+                return (
+                  <Link
+                    key={`${a.leadId}-${a.timeOfDay}`}
+                    href={`/coach/leads/${a.leadId}`}
+                    title={`${a.leadName} — lead assessment, ${formatTimeOfDay(a.timeOfDay)} · tap to open their page`}
+                    className="absolute inset-x-0 z-10 flex items-center justify-center rounded-md border border-purple bg-purple text-[10px] font-medium leading-none text-white"
+                    style={{ top: geometry.top, height: geometry.height }}
+                  >
+                    {initials(a.leadName)}
+                  </Link>
+                );
+              })}
             </div>
           </div>
         ))}
@@ -833,6 +889,9 @@ export function ScheduleGrid({
         </span>
         <span className="flex items-center gap-1">
           <span className="h-3 w-3 rounded bg-grayLt opacity-60" /> On hold (placeholder)
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="h-3 w-3 rounded bg-purple" /> Lead assessment (confirmed)
         </span>
       </div>
 

@@ -1,6 +1,10 @@
 import { submitAssessmentRequest } from "./actions";
 import { Button, Card, Heart, Input, Textarea } from "@/components/ui";
+import { AvailabilityTimeFields } from "@/components/availability-time-fields";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { BUSINESS_TIMEZONE } from "@/lib/timezone";
 import { BRAND } from "@/lib/brand";
+import type { CoachAvailability } from "@/lib/types";
 
 export default async function RequestAssessmentPage({
   searchParams,
@@ -8,7 +12,18 @@ export default async function RequestAssessmentPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const { error } = await searchParams;
-  const today = new Date().toISOString().slice(0, 10);
+
+  // A brand-new visitor has no session yet, so this can't use the normal
+  // RLS-respecting client (coach_availability's read policy requires one)
+  // -- the admin client is safe here since this is non-sensitive scheduling
+  // info the public form needs to render the same availability-constrained
+  // picker an existing client already gets (see /client/request).
+  const admin = createAdminClient();
+  const { data: availability } = (await admin
+    .from("coach_availability")
+    .select("day_of_week, start_time, end_time")) as {
+    data: Pick<CoachAvailability, "day_of_week" | "start_time" | "end_time">[] | null;
+  };
 
   return (
     <div className="flex min-h-screen flex-col items-center px-4 py-12">
@@ -83,26 +98,15 @@ export default async function RequestAssessmentPage({
             <Input name="phone" type="tel" />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-sm font-medium text-ink">
-                Preferred date
-              </label>
-              <Input
-                name="preferred_date"
-                type="date"
-                required
-                min={today}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-ink">
-                Preferred time{" "}
-                <span className="font-normal text-gray">(optional)</span>
-              </label>
-              <Input name="preferred_time" type="time" />
-            </div>
-          </div>
+          <AvailabilityTimeFields
+            availability={(availability ?? []).map((a) => ({
+              dayOfWeek: a.day_of_week,
+              startTime: a.start_time,
+              endTime: a.end_time,
+            }))}
+            clientTz={BUSINESS_TIMEZONE}
+            rescheduleLabel="Preferred date"
+          />
 
           <div>
             <label className="mb-1 block text-sm font-medium text-ink">

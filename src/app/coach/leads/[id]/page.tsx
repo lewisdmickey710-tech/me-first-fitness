@@ -4,6 +4,7 @@ import { BackLink } from "@/components/back-link";
 import {
   addMovementScreening,
   archiveLead,
+  confirmLeadAssessment,
   convertLeadToClient,
   deleteLead,
   disableLeadPreview,
@@ -184,35 +185,71 @@ export default async function LeadDetailPage({
               <Card key={r.id}>
                 <div className="flex items-center justify-between">
                   <p className="font-medium text-ink">
-                    {r.preferred_date}
-                    {r.preferred_time ? ` at ${r.preferred_time}` : ""}
+                    {r.status === "confirmed" && r.confirmed_date
+                      ? `Confirmed: ${r.confirmed_date}${r.confirmed_time ? ` at ${r.confirmed_time}` : ""}`
+                      : `Requested: ${r.preferred_date}${r.preferred_time ? ` at ${r.preferred_time}` : ""}`}
                   </p>
                   <RequestStatusBadge status={r.status} />
                 </div>
+                {r.status === "confirmed" && r.confirmed_date && r.confirmed_date !== r.preferred_date ? (
+                  <p className="mt-0.5 text-xs text-gray">
+                    Originally requested {r.preferred_date}
+                    {r.preferred_time ? ` at ${r.preferred_time}` : ""}
+                  </p>
+                ) : null}
                 {r.note ? (
                   <p className="mt-1 text-sm text-gray">{r.note}</p>
                 ) : null}
-                {r.status === "pending" ? (
-                  <div className="mt-3 flex gap-2">
+                {r.status !== "declined" ? (
+                  <Collapsible
+                    label={r.status === "confirmed" ? "Edit confirmed time" : "Confirm & put on calendar"}
+                    labelClassName="mt-3 inline-block text-sm font-medium text-rose"
+                    defaultOpen={r.status === "pending"}
+                  >
                     <form
-                      action={async () => {
+                      action={async (formData: FormData) => {
                         "use server";
-                        await setLeadRequestStatus(r.id, id, "confirmed");
+                        await confirmLeadAssessment(r.id, id, formData);
                       }}
+                      className="mt-2 space-y-2"
                     >
-                      <Button type="submit">Confirm</Button>
-                    </form>
-                    <form
-                      action={async () => {
-                        "use server";
-                        await setLeadRequestStatus(r.id, id, "declined");
-                      }}
-                    >
-                      <Button type="submit" variant="danger">
-                        Decline
+                      <p className="text-xs text-gray">
+                        Enter whatever time you actually agreed on — by text or
+                        otherwise — even if it&apos;s different from what they
+                        requested. This is what puts it on your calendar.
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Input
+                          type="date"
+                          name="confirmed_date"
+                          required
+                          defaultValue={r.confirmed_date ?? r.preferred_date}
+                        />
+                        <Input
+                          type="time"
+                          name="confirmed_time"
+                          required
+                          defaultValue={r.confirmed_time ?? r.preferred_time ?? ""}
+                        />
+                      </div>
+                      <Button type="submit">
+                        {r.status === "confirmed" ? "Save new time" : "Confirm & put on calendar"}
                       </Button>
                     </form>
-                  </div>
+                  </Collapsible>
+                ) : null}
+                {r.status === "pending" ? (
+                  <form
+                    action={async () => {
+                      "use server";
+                      await setLeadRequestStatus(r.id, id, "declined");
+                    }}
+                    className="mt-2"
+                  >
+                    <Button type="submit" variant="danger">
+                      Decline
+                    </Button>
+                  </form>
                 ) : null}
               </Card>
             ))}

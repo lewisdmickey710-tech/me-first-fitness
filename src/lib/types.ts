@@ -768,6 +768,8 @@ export interface LeadAssessmentRequest {
   note: string | null;
   status: RequestStatus;
   created_at: string;
+  confirmed_date: string | null;
+  confirmed_time: string | null;
 }
 
 export interface LeadPacketRequest {

@@ -141,6 +141,8 @@ export default async function CoachSchedulePage({
     { data: openRequests },
     { data: overduePayments },
     { data: weekSessions },
+    { data: monthLeadAssessments },
+    { data: weekLeadAssessmentRows },
   ] = await Promise.all([
     supabase
       .from("client_schedules")
@@ -214,12 +216,75 @@ export default async function CoachSchedulePage({
       .lte("date", weekEndStr) as unknown as Promise<{
       data: { client_id: string; date: string }[] | null;
     }>,
+    // Confirming a lead's assessment request (coach/leads/[id]/page.tsx)
+    // records the actual agreed date/time here -- a real booking, not
+    // just a status label -- so it needs to show up on this calendar the
+    // same way a client session does. Month range for the day-count
+    // bubbles below, separately from the week range for the grid, same
+    // split as monthOccurrences/weekOccurrences above (the visible week
+    // can fall outside the currently-displayed month).
+    supabase
+      .from("lead_assessment_requests")
+      .select("id, lead_id, confirmed_date, confirmed_time, leads(name)")
+      .eq("status", "confirmed")
+      .gte("confirmed_date", firstDateStr)
+      .lte("confirmed_date", lastDateStr) as unknown as Promise<{
+      data:
+        | {
+            id: string;
+            lead_id: string;
+            confirmed_date: string;
+            confirmed_time: string;
+            leads: { name: string } | null;
+          }[]
+        | null;
+    }>,
+    supabase
+      .from("lead_assessment_requests")
+      .select("id, lead_id, confirmed_date, confirmed_time, leads(name)")
+      .eq("status", "confirmed")
+      .gte("confirmed_date", weekStartStr)
+      .lte("confirmed_date", weekEndStr) as unknown as Promise<{
+      data:
+        | {
+            id: string;
+            lead_id: string;
+            confirmed_date: string;
+            confirmed_time: string;
+            leads: { name: string } | null;
+          }[]
+        | null;
+    }>,
   ]);
 
   const clientNameById = new Map((allClients ?? []).map((c) => [c.id, c.name]));
   const clientPaymentScheduleById = new Map(
     (allClients ?? []).map((c) => [c.id, c.payment_schedule])
   );
+
+  const monthLeadAssessmentsByDate = new Map<
+    string,
+    { leadId: string; leadName: string; time: string | null }[]
+  >();
+  for (const a of monthLeadAssessments ?? []) {
+    const list = monthLeadAssessmentsByDate.get(a.confirmed_date) ?? [];
+    list.push({
+      leadId: a.lead_id,
+      leadName: a.leads?.name ?? "A lead",
+      time: a.confirmed_time,
+    });
+    monthLeadAssessmentsByDate.set(a.confirmed_date, list);
+  }
+  // No separate duration is captured for an assessment -- same default
+  // length as a standard session.
+  const ASSESSMENT_DURATION_MINUTES = 60;
+  const weekLeadAssessments = (weekLeadAssessmentRows ?? []).map((a) => ({
+    leadId: a.lead_id,
+    leadName: a.leads?.name ?? "A lead",
+    date: a.confirmed_date,
+    timeOfDay: a.confirmed_time,
+    durationMinutes: ASSESSMENT_DURATION_MINUTES,
+  }));
   const overdueClientIds = [
     ...new Set((overduePayments ?? []).map((p) => p.client_id)),
   ];
@@ -381,7 +446,9 @@ export default async function CoachSchedulePage({
     cells.push({
       day,
       date: dateStr,
-      count: realSessionCount(dateStr, daySessions),
+      count:
+        realSessionCount(dateStr, daySessions) +
+        (monthLeadAssessmentsByDate.get(dateStr)?.length ?? 0),
     });
   }
 
@@ -392,6 +459,11 @@ export default async function CoachSchedulePage({
         selectedCell.date,
         new Date(`${selectedCell.date}T00:00:00Z`).getUTCDay()
       ).sort((a, b) => (a.timeOfDay ?? "99:99").localeCompare(b.timeOfDay ?? "99:99"))
+    : [];
+  const selectedLeadAssessments = selectedCell
+    ? (monthLeadAssessmentsByDate.get(selectedCell.date) ?? []).sort((a, b) =>
+        (a.time ?? "99:99").localeCompare(b.time ?? "99:99")
+      )
     : [];
 
   const prevMonthDate = new Date(Date.UTC(year, month - 1, 1));
@@ -415,9 +487,9 @@ export default async function CoachSchedulePage({
       </div>
       <p className="text-sm text-gray">
         Teal is available time, light pink is booked (with client initials),
-        dark pink is blocked, purple is a time request waiting on you, and
-        faded gray is a held client&apos;s usual time — a placeholder, not a
-        real session.
+        dark pink is blocked, light purple is a time request waiting on you,
+        solid purple is a confirmed lead assessment, and faded gray is a held
+        client&apos;s usual time — a placeholder, not a real session.
       </p>
 
       {/* Breaks out of the page's centered max-w-3xl column -- that width
@@ -442,6 +514,7 @@ export default async function CoachSchedulePage({
               reason: b.reason,
             }))}
             bookings={weekBookings}
+            leadAssessments={weekLeadAssessments}
             requests={requestChips}
             clients={[...(allClients ?? [])]
               .sort((a, b) => a.name.localeCompare(b.name))
@@ -527,7 +600,7 @@ export default async function CoachSchedulePage({
         </div>
       </Card>
 
-      {!selectedCell || selectedSessions.length === 0 ? (
+      {!selectedCell || (selectedSessions.length === 0 && selectedLeadAssessments.length === 0) ? (
         <EmptyState
           title="No sessions that day"
           body="Tap a highlighted date on the calendar to see who's scheduled."
@@ -538,6 +611,24 @@ export default async function CoachSchedulePage({
             {DAY_NAMES[new Date(`${selectedCell.date}T00:00:00Z`).getUTCDay()]},{" "}
             {selectedCell.date}
           </p>
+          {selectedLeadAssessments.map((a) => (
+            <Card key={a.leadId} className="border-purple/40 bg-purple/5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Link
+                    href={`/coach/leads/${a.leadId}`}
+                    className="font-medium text-ink hover:text-rose"
+                  >
+                    {a.leadName}
+                  </Link>
+                  <p className="text-sm text-gray">
+                    {a.time ? formatTimeOfDay(a.time) : "Time not set"}
+                  </p>
+                </div>
+                <Badge tone="purple">Lead assessment</Badge>
+              </div>
+            </Card>
+          ))}
           {selectedSessions.map((s) => {
             const occurrence = occurrenceByClientDate.get(
               `${s.clientId}:${selectedCell.date}`

@@ -128,6 +128,41 @@ export async function setLeadRequestStatus(
   revalidatePath(`/coach/leads/${leadId}`);
 }
 
+// Confirming used to just flip a status label -- it never actually put
+// anything on the schedule, and there was nowhere to record the time
+// actually agreed on (often by text, which can differ from whatever the
+// lead originally typed). This is the real booking: date/time land here
+// and the schedule page reads them directly. Calling it again (an
+// already-confirmed request) just updates the time -- for when the
+// agreed time changes again.
+export async function confirmLeadAssessment(
+  requestId: string,
+  leadId: string,
+  formData: FormData
+) {
+  const confirmedDate = String(formData.get("confirmed_date") ?? "").trim();
+  const confirmedTime = String(formData.get("confirmed_time") ?? "").trim();
+  if (!confirmedDate || !confirmedTime) {
+    throw new Error("A date and time are required to put this on your calendar.");
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("lead_assessment_requests")
+    .update({
+      status: "confirmed",
+      confirmed_date: confirmedDate,
+      confirmed_time: confirmedTime,
+    })
+    .eq("id", requestId);
+
+  if (error) throw new Error(error.message);
+
+  revalidatePath(`/coach/leads/${leadId}`);
+  revalidatePath("/coach/schedule");
+  revalidatePath("/coach/sign-ons");
+}
+
 const ALL_PHASES = ["1", "2", "3", "4"] as const;
 
 // Confirming a paid packet request now actually delivers it -- the $50

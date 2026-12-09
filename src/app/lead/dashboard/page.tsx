@@ -151,10 +151,14 @@ export default async function LeadDashboard() {
         <Card>
           <p className="text-sm font-medium text-gray">Assessment request</p>
           <p className="mt-1 text-lg font-semibold text-ink">
-            {latestRequest.preferred_date}
-            {latestRequest.preferred_time
-              ? ` at ${latestRequest.preferred_time}`
-              : ""}
+            {latestRequest.status === "confirmed" && latestRequest.confirmed_date
+              ? latestRequest.confirmed_date
+              : latestRequest.preferred_date}
+            {latestRequest.status === "confirmed" && latestRequest.confirmed_time
+              ? ` at ${latestRequest.confirmed_time}`
+              : latestRequest.status !== "confirmed" && latestRequest.preferred_time
+                ? ` at ${latestRequest.preferred_time}`
+                : ""}
           </p>
           <div className="mt-2">
             <StatusBadge status={latestRequest.status} />
