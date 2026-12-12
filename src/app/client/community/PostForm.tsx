@@ -78,7 +78,6 @@ export function PostForm({
             type="file"
             name="photo"
             accept="image/*"
-            capture="environment"
             className="block w-full text-xs text-gray file:mr-3 file:rounded-lg file:border-0 file:bg-rose/10 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-rose"
           />
         </div>
