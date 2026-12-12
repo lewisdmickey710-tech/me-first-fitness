@@ -89,6 +89,33 @@ export default async function CoachSettingsPage() {
               video session is confirmed, so they can click straight in.
             </p>
           </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-ink">
+              Session address
+            </label>
+            <Input
+              name="session_address"
+              defaultValue={settings?.session_address ?? ""}
+              placeholder="123 Main St, Suite 4, Your City"
+            />
+            <p className="mt-1 text-xs text-gray">
+              Sent to a client or a lead the moment an in-person session is
+              booked or confirmed — never for a video session or check-in
+              call, those don&apos;t need it.
+            </p>
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-ink">
+              Location notes{" "}
+              <span className="font-normal text-gray">(optional)</span>
+            </label>
+            <Textarea
+              name="session_location_notes"
+              rows={2}
+              defaultValue={settings?.session_location_notes ?? ""}
+              placeholder="e.g. Parking in the back lot, buzz unit 4B"
+            />
+          </div>
           <Button type="submit">Save</Button>
         </form>
       </Card>

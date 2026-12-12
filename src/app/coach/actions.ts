@@ -23,7 +23,14 @@ import { nowInBusinessTz, toDateString } from "@/lib/timezone";
 import { CALL_DURATION_MINUTES, VIDEO_SESSION_RATE } from "@/lib/video-session";
 import { safeFileName } from "@/lib/storage";
 import { parseHabitDetailsFormData } from "@/lib/habits";
-import type { BodyMapMarker, Phase, RequestStatus, SessionEntry, SessionType } from "@/lib/types";
+import type {
+  BodyMapMarker,
+  BusinessSettings,
+  Phase,
+  RequestStatus,
+  SessionEntry,
+  SessionType,
+} from "@/lib/types";
 
 export async function addClient(formData: FormData) {
   const supabase = await createClient();
@@ -207,6 +214,50 @@ export async function setRequestStatus(
         { onConflict: "client_id,occurrence_date" }
       );
     if (scheduleError) throw new Error(scheduleError.message);
+
+    // Confirming a client's own request never told them it went through
+    // at all -- she'd only find out by happening to check the app. Same
+    // best-effort reasoning as every other notification-after-the-fact:
+    // a failed email shouldn't undo an otherwise-successful confirmation.
+    try {
+      const kindLabel =
+        request.request_type === "video_session"
+          ? "video session"
+          : request.request_type === "checkin_call"
+            ? "check-in call"
+            : "session";
+      const whenText = request.preferred_time
+        ? `${request.preferred_date} at ${formatTimeOfDay(request.preferred_time)}`
+        : request.preferred_date;
+
+      const [{ data: client }, { data: businessSettings }] = await Promise.all([
+        supabase.from("clients").select("name, user_id, language").eq("id", clientId).single(),
+        supabase
+          .from("business_settings")
+          .select("session_address, session_location_notes")
+          .eq("id", true)
+          .maybeSingle() as unknown as Promise<{
+          data: Pick<BusinessSettings, "session_address" | "session_location_notes"> | null;
+        }>,
+      ]);
+      if (client) {
+        const email = await clientLoginEmail(client.user_id);
+        if (email) {
+          await sendSessionBookedEmail(
+            email,
+            client.name,
+            whenText,
+            kindLabel,
+            client.language,
+            businessSettings
+              ? { address: businessSettings.session_address, notes: businessSettings.session_location_notes }
+              : null
+          );
+        }
+      }
+    } catch (emailError) {
+      console.error("Failed to send session-confirmed email", emailError);
+    }
   }
 
   revalidatePath(`/coach/clients/${clientId}`);
@@ -653,15 +704,29 @@ async function coachBookSessionCore(
     : `${date} at ${formatTimeOfDay(time)}`;
 
   try {
-    const { data: client } = await supabase
-      .from("clients")
-      .select("name, user_id, language")
-      .eq("id", clientId)
-      .single();
+    const [{ data: client }, { data: businessSettings }] = await Promise.all([
+      supabase.from("clients").select("name, user_id, language").eq("id", clientId).single(),
+      supabase
+        .from("business_settings")
+        .select("session_address, session_location_notes")
+        .eq("id", true)
+        .maybeSingle() as unknown as Promise<{
+        data: Pick<BusinessSettings, "session_address" | "session_location_notes"> | null;
+      }>,
+    ]);
     if (client) {
       const email = await clientLoginEmail(client.user_id);
       if (email) {
-        await sendSessionBookedEmail(email, client.name, whenText, kindLabel, client.language);
+        await sendSessionBookedEmail(
+          email,
+          client.name,
+          whenText,
+          kindLabel,
+          client.language,
+          businessSettings
+            ? { address: businessSettings.session_address, notes: businessSettings.session_location_notes }
+            : null
+        );
       }
     }
   } catch (emailError) {
@@ -2142,6 +2207,8 @@ export async function updatePaymentMethods(formData: FormData) {
       zelle_info: textOrNull("zelle_info"),
       cash_note: textOrNull("cash_note"),
       google_meet_link: textOrNull("google_meet_link"),
+      session_address: textOrNull("session_address"),
+      session_location_notes: textOrNull("session_location_notes"),
       updated_at: new Date().toISOString(),
     })
     .eq("id", true);

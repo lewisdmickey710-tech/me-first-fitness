@@ -32,6 +32,25 @@ const KIND_LABEL_ES: Record<string, string> = {
   session: "sesión",
 };
 
+export interface SessionLocation {
+  address: string | null;
+  notes: string | null;
+}
+
+// Only ever rendered for an actual in-person session -- a video session
+// has its own Google Meet link, a check-in call is a phone call, neither
+// needs an address. Empty string (not skipped) when there's nothing to
+// show, so a caller can always splice it into a template literal.
+function locationBlockHtml(location: SessionLocation | null | undefined, locale: Locale): string {
+  if (!location?.address) return "";
+  const isEs = locale === "es";
+  return `
+      <p style="background: #F3EEF0; border-radius: 12px; padding: 12px 16px;">
+        <strong>${isEs ? "Dirección" : "Address"}:</strong> ${location.address}
+        ${location.notes ? `<br/><span style="font-size: 13px; color: #8A8078;">${location.notes}</span>` : ""}
+      </p>`;
+}
+
 function wrapper(bodyHtml: string): string {
   return `
     <div style="font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #2B2320;">
@@ -694,7 +713,8 @@ export async function sendSessionBookedEmail(
   clientName: string,
   whenText: string,
   kindLabel: string,
-  locale: Locale = "en"
+  locale: Locale = "en",
+  location?: SessionLocation | null
 ) {
   if (!resend) {
     console.warn("RESEND_API_KEY not set — skipping session-booked email");
@@ -702,6 +722,11 @@ export async function sendSessionBookedEmail(
   }
   const isEs = locale === "es";
   const label = isEs ? KIND_LABEL_ES[kindLabel] ?? kindLabel : kindLabel;
+  // kindLabel is always the plain English literal ("session", "video
+  // session", "check-in call") regardless of locale -- only "session"
+  // means an actual in-person visit, so it's the only one that ever gets
+  // an address.
+  const locationHtml = kindLabel === "session" ? locationBlockHtml(location, locale) : "";
   await resend.emails.send({
     from: FROM,
     to,
@@ -713,7 +738,7 @@ export async function sendSessionBookedEmail(
       <p>Fui adelante y te reservé para <strong>${label}</strong>:</p>
       <p style="background: #F3EEF0; border-radius: 12px; padding: 12px 16px;">
         <strong>${whenText}</strong>
-      </p>
+      </p>${locationHtml}
       <p>¡Nos vemos entonces! Contáctame si este horario no te funciona.</p>
     `
         : `
@@ -721,10 +746,41 @@ export async function sendSessionBookedEmail(
       <p>I went ahead and got you booked in for a <strong>${label}</strong>:</p>
       <p style="background: #F3EEF0; border-radius: 12px; padding: 12px 16px;">
         <strong>${whenText}</strong>
-      </p>
+      </p>${locationHtml}
       <p>See you then! Reach out if this time doesn't work for you.</p>
     `
     ),
+  });
+}
+
+// Confirming a lead's assessment request used to just flip a status
+// label with nothing sent at all -- a lead found out their time only by
+// happening to check their own dashboard, or by whatever was already
+// said over text. Lead-facing emails are English-only, same as the
+// other ones in this file (invite, packet, preview access) -- leads
+// have no language preference stored anywhere yet.
+export async function sendLeadAssessmentConfirmedEmail(
+  to: string,
+  leadName: string,
+  whenText: string,
+  location?: SessionLocation | null
+) {
+  if (!resend) {
+    console.warn("RESEND_API_KEY not set — skipping lead-assessment-confirmed email");
+    return;
+  }
+  await resend.emails.send({
+    from: FROM,
+    to,
+    subject: "You're booked for your assessment!",
+    html: wrapper(`
+      <p>Hi ${leadName},</p>
+      <p>Your free assessment is confirmed for:</p>
+      <p style="background: #F3EEF0; border-radius: 12px; padding: 12px 16px;">
+        <strong>${whenText}</strong>
+      </p>${locationBlockHtml(location, "en")}
+      <p>See you then! Reach out if this time doesn't work for you.</p>
+    `),
   });
 }
 

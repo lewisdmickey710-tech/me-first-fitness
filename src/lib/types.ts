@@ -158,6 +158,8 @@ export interface BusinessSettings {
   zelle_info: string | null;
   cash_note: string | null;
   google_meet_link: string | null;
+  session_address: string | null;
+  session_location_notes: string | null;
   last_digest_email_sent_on: string | null;
   last_morning_digest_sent_on: string | null;
   weather_zip: string | null;

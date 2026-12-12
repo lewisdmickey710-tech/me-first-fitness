@@ -4,8 +4,14 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendPacketEmail, sendPreviewAccessEmail, sendWelcomeToClientEmail } from "@/lib/email";
-import type { RequestStatus } from "@/lib/types";
+import {
+  sendLeadAssessmentConfirmedEmail,
+  sendPacketEmail,
+  sendPreviewAccessEmail,
+  sendWelcomeToClientEmail,
+} from "@/lib/email";
+import { formatTimeOfDay } from "@/lib/schedule";
+import type { BusinessSettings, RequestStatus } from "@/lib/types";
 
 const PREVIEW_PHASES = ["1", "2", "3", "4"] as const;
 
@@ -157,6 +163,37 @@ export async function confirmLeadAssessment(
     .eq("id", requestId);
 
   if (error) throw new Error(error.message);
+
+  // Best-effort -- a failure here shouldn't undo an otherwise-successful
+  // confirmation, same reasoning as every other notification-after-the-
+  // fact in this app.
+  try {
+    const [{ data: lead }, { data: businessSettings }] = await Promise.all([
+      supabase.from("leads").select("name, email").eq("id", leadId).single(),
+      supabase
+        .from("business_settings")
+        .select("session_address, session_location_notes")
+        .eq("id", true)
+        .maybeSingle() as unknown as Promise<{
+        data: Pick<BusinessSettings, "session_address" | "session_location_notes"> | null;
+      }>,
+    ]);
+    if (lead) {
+      await sendLeadAssessmentConfirmedEmail(
+        lead.email,
+        lead.name,
+        `${confirmedDate} at ${formatTimeOfDay(confirmedTime)}`,
+        businessSettings
+          ? {
+              address: businessSettings.session_address,
+              notes: businessSettings.session_location_notes,
+            }
+          : null
+      );
+    }
+  } catch (emailError) {
+    console.error("Failed to send lead-assessment-confirmed email", emailError);
+  }
 
   revalidatePath(`/coach/leads/${leadId}`);
   revalidatePath("/coach/schedule");
