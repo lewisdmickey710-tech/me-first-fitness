@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Input, Select } from "@/components/ui";
 import { formatTimeOfDay } from "@/lib/schedule";
 import { BUSINESS_TIMEZONE } from "@/lib/timezone";
@@ -60,10 +60,24 @@ export function AvailabilityTimeFields({
 
   const [date, setDate] = useState(defaultDate ?? "");
   const today = new Date().toISOString().slice(0, 10);
+  const dateInputRef = useRef<HTMLInputElement>(null);
 
   const dayOfWeek = date ? new Date(`${date}T00:00:00Z`).getUTCDay() : null;
   const slots = constrained && dayOfWeek !== null ? slotsForDay(availability, dayOfWeek) : [];
   const closedDay = constrained && dayOfWeek !== null && slots.length === 0;
+
+  // The time field disabling itself on a closed day was only ever a
+  // visual hint -- a disabled field is excluded from form data entirely,
+  // but nothing stopped the date itself from being submitted anyway,
+  // silently going through with no time attached. Native constraint
+  // validation on the date field itself actually blocks the submit.
+  useEffect(() => {
+    dateInputRef.current?.setCustomValidity(
+      closedDay
+        ? "Mickey isn't available on that day of the week -- pick a different date."
+        : ""
+    );
+  }, [closedDay]);
 
   return (
     <div className="space-y-1">
@@ -73,6 +87,7 @@ export function AvailabilityTimeFields({
             {rescheduleLabel}
           </label>
           <Input
+            ref={dateInputRef}
             name="preferred_date"
             type="date"
             min={today}
