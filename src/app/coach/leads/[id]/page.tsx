@@ -200,44 +200,43 @@ export default async function LeadDetailPage({
                 {r.note ? (
                   <p className="mt-1 text-sm text-gray">{r.note}</p>
                 ) : null}
-                {r.status !== "declined" ? (
-                  <Collapsible
-                    label={r.status === "confirmed" ? "Edit confirmed time" : "Confirm & put on calendar"}
-                    labelClassName="mt-3 inline-block text-sm font-medium text-rose"
-                    defaultOpen={r.status === "pending"}
+                <Collapsible
+                  label={r.status === "confirmed" ? "Edit confirmed time" : "Confirm & put on calendar"}
+                  labelClassName="mt-3 inline-block text-sm font-medium text-rose"
+                  defaultOpen={r.status === "pending" || r.status === "declined"}
+                >
+                  <form
+                    action={async (formData: FormData) => {
+                      "use server";
+                      await confirmLeadAssessment(r.id, id, formData);
+                    }}
+                    className="mt-2 space-y-2"
                   >
-                    <form
-                      action={async (formData: FormData) => {
-                        "use server";
-                        await confirmLeadAssessment(r.id, id, formData);
-                      }}
-                      className="mt-2 space-y-2"
-                    >
-                      <p className="text-xs text-gray">
-                        Enter whatever time you actually agreed on — by text or
-                        otherwise — even if it&apos;s different from what they
-                        requested. This is what puts it on your calendar.
-                      </p>
-                      <div className="grid grid-cols-2 gap-2">
-                        <Input
-                          type="date"
-                          name="confirmed_date"
-                          required
-                          defaultValue={r.confirmed_date ?? r.preferred_date}
-                        />
-                        <Input
-                          type="time"
-                          name="confirmed_time"
-                          required
-                          defaultValue={r.confirmed_time ?? r.preferred_time ?? ""}
-                        />
-                      </div>
-                      <Button type="submit">
-                        {r.status === "confirmed" ? "Save new time" : "Confirm & put on calendar"}
-                      </Button>
-                    </form>
-                  </Collapsible>
-                ) : null}
+                    <p className="text-xs text-gray">
+                      Enter whatever time you actually agreed on — by text or
+                      otherwise — even if it&apos;s different from what they
+                      requested, or from a day you already declined. This is
+                      what puts it on your calendar.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input
+                        type="date"
+                        name="confirmed_date"
+                        required
+                        defaultValue={r.confirmed_date ?? r.preferred_date}
+                      />
+                      <Input
+                        type="time"
+                        name="confirmed_time"
+                        required
+                        defaultValue={r.confirmed_time ?? r.preferred_time ?? ""}
+                      />
+                    </div>
+                    <Button type="submit">
+                      {r.status === "confirmed" ? "Save new time" : "Confirm & put on calendar"}
+                    </Button>
+                  </form>
+                </Collapsible>
                 {r.status === "pending" ? (
                   <form
                     action={async () => {
