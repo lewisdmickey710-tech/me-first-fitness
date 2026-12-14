@@ -24,8 +24,11 @@ import {
   Textarea,
 } from "@/components/ui";
 import { PHASES, phaseInfo } from "@/lib/constants";
+import { AvailabilityTimeFields } from "@/components/availability-time-fields";
+import { BUSINESS_TIMEZONE } from "@/lib/timezone";
 import type {
   CareProfile,
+  CoachAvailability,
   Lead,
   LeadAssessmentRequest,
   LeadIntake,
@@ -109,6 +112,7 @@ export default async function LeadDetailPage({
     { data: screenings },
     { data: careProfiles },
     { data: packetRequests },
+    { data: availability },
   ] = await Promise.all([
     supabase.from("lead_intake").select("*").eq("lead_id", id).maybeSingle() as unknown as Promise<{
       data: LeadIntake | null;
@@ -138,6 +142,9 @@ export default async function LeadDetailPage({
       .eq("lead_id", id)
       .order("created_at", { ascending: false }) as unknown as Promise<{
       data: LeadPacketRequest[] | null;
+    }>,
+    supabase.from("coach_availability").select("day_of_week, start_time, end_time") as unknown as Promise<{
+      data: Pick<CoachAvailability, "day_of_week" | "start_time" | "end_time">[] | null;
     }>,
   ]);
 
@@ -218,20 +225,21 @@ export default async function LeadDetailPage({
                       requested, or from a day you already declined. This is
                       what puts it on your calendar.
                     </p>
-                    <div className="grid grid-cols-2 gap-2">
-                      <Input
-                        type="date"
-                        name="confirmed_date"
-                        required
-                        defaultValue={r.confirmed_date ?? r.preferred_date}
-                      />
-                      <Input
-                        type="time"
-                        name="confirmed_time"
-                        required
-                        defaultValue={r.confirmed_time ?? r.preferred_time ?? ""}
-                      />
-                    </div>
+                    <AvailabilityTimeFields
+                      availability={(availability ?? []).map((a) => ({
+                        dayOfWeek: a.day_of_week,
+                        startTime: a.start_time,
+                        endTime: a.end_time,
+                      }))}
+                      clientTz={BUSINESS_TIMEZONE}
+                      defaultDate={r.confirmed_date ?? r.preferred_date}
+                      defaultTime={r.confirmed_time ?? r.preferred_time ?? undefined}
+                      dateName="confirmed_date"
+                      timeName="confirmed_time"
+                      timeLabel="Time"
+                      required
+                      rescheduleLabel="Date"
+                    />
                     <Button type="submit">
                       {r.status === "confirmed" ? "Save new time" : "Confirm & put on calendar"}
                     </Button>

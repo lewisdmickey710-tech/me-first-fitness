@@ -41,17 +41,32 @@ function slotsForDay(availability: AvailabilityWindow[], dayOfWeek: number): str
 // per-slot timezone conversion risks silently producing a wrong slot
 // rather than just an unconstrained one -- the server-side check is still
 // the real backstop either way).
+//
+// Also reused on the coach's own side (confirming a lead's assessment) --
+// `required` swaps the "no specific time" placeholder option for a real
+// one she has to actually pick, since she's committing to an exact time,
+// not leaving it open the way a lead's own request can.
 export function AvailabilityTimeFields({
   availability,
   clientTz,
   locale,
   defaultDate,
+  defaultTime,
+  dateName = "preferred_date",
+  timeName = "preferred_time",
+  timeLabel,
+  required = false,
   rescheduleLabel,
 }: {
   availability: AvailabilityWindow[];
   clientTz: string;
   locale?: Locale;
   defaultDate?: string;
+  defaultTime?: string;
+  dateName?: string;
+  timeName?: string;
+  timeLabel?: string;
+  required?: boolean;
   rescheduleLabel: string;
 }) {
   const t = makeT(locale);
@@ -88,7 +103,7 @@ export function AvailabilityTimeFields({
           </label>
           <Input
             ref={dateInputRef}
-            name="preferred_date"
+            name={dateName}
             type="date"
             min={today}
             required
@@ -98,12 +113,21 @@ export function AvailabilityTimeFields({
         </div>
         <div>
           <label className="mb-1 block text-sm font-medium text-ink">
-            {t("Preferred time")}{" "}
-            <span className="font-normal text-gray">{t("(optional)")}</span>
+            {timeLabel ?? t("Preferred time")}{" "}
+            {!required ? (
+              <span className="font-normal text-gray">{t("(optional)")}</span>
+            ) : null}
           </label>
           {constrained ? (
-            <Select name="preferred_time" disabled={!date || closedDay} defaultValue="">
-              <option value="">{t("No specific time — Mickey will confirm")}</option>
+            <Select
+              name={timeName}
+              disabled={!date || closedDay}
+              required={required}
+              defaultValue={defaultTime ?? ""}
+            >
+              <option value="" disabled={required}>
+                {required ? t("Choose a time") : t("No specific time — Mickey will confirm")}
+              </option>
               {slots.map((s) => (
                 <option key={s} value={s}>
                   {formatTimeOfDay(s)}
@@ -111,7 +135,7 @@ export function AvailabilityTimeFields({
               ))}
             </Select>
           ) : (
-            <Input name="preferred_time" type="time" />
+            <Input name={timeName} type="time" required={required} defaultValue={defaultTime} />
           )}
         </div>
       </div>
