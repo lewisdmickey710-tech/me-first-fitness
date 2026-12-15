@@ -243,6 +243,13 @@ export default async function ClientSchedulePage({
   ]);
 
   const interestedEventIds = new Set((myInterest ?? []).map((r) => r.event_id));
+  const eventsByDate = new Map<string, CoachEvent[]>();
+  for (const e of events ?? []) {
+    const list = eventsByDate.get(e.event_date) ?? [];
+    list.push(e);
+    eventsByDate.set(e.event_date, list);
+  }
+  const selectedEvents = selectedCell ? eventsByDate.get(selectedCell.date) ?? [] : [];
   const eventPdfPaths = (events ?? []).filter((e) => e.pdf_path).map((e) => e.pdf_path as string);
   const eventPdfUrlByPath = new Map<string, string>();
   if (eventPdfPaths.length > 0) {
@@ -371,6 +378,7 @@ export default async function ClientSchedulePage({
           {cells.map((cell) => {
             const isSelected = cell.date === selectedDate;
             const isToday = cell.date === todayStr;
+            const hasEvent = eventsByDate.has(cell.date);
             return (
               <Link
                 key={cell.date}
@@ -384,15 +392,22 @@ export default async function ClientSchedulePage({
                 }`}
               >
                 {cell.day}
-                {cell.status ? (
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      isSelected ? "bg-white" : DOT_TONE[cell.status]
-                    }`}
-                  />
-                ) : (
-                  <span className="h-1.5 w-1.5" />
-                )}
+                <span className="flex gap-0.5">
+                  {cell.status ? (
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isSelected ? "bg-white" : DOT_TONE[cell.status]
+                      }`}
+                    />
+                  ) : (
+                    <span className="h-1.5 w-1.5" />
+                  )}
+                  {hasEvent ? (
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${isSelected ? "bg-white" : "bg-gold"}`}
+                    />
+                  ) : null}
+                </span>
               </Link>
             );
           })}
@@ -437,9 +452,52 @@ export default async function ClientSchedulePage({
             ) : null}
           </div>
 
-          {selectedCell.status === null ? (
+          {selectedCell.status === null && selectedEvents.length === 0 ? (
             <p className="text-sm text-gray">{t("Nothing on the schedule this day.")}</p>
           ) : null}
+
+          {selectedEvents.map((e) => {
+            const interested = interestedEventIds.has(e.id);
+            const pdfUrl = e.pdf_path ? eventPdfUrlByPath.get(e.pdf_path) : undefined;
+            return (
+              <div key={e.id} className="space-y-1.5 rounded-xl border border-gold/30 bg-gold/5 p-3">
+                <Badge tone={e.kind === "workshop" ? "gold" : "teal"}>
+                  {e.kind === "workshop" ? t("Workshop") : t("Group class")}
+                </Badge>
+                <p className="font-medium text-ink">{e.title}</p>
+                <p className="text-sm text-gray">
+                  {formatTimeOfDay(e.start_time)}–{formatTimeOfDay(e.end_time)}
+                </p>
+                {e.description ? <p className="text-sm text-ink">{e.description}</p> : null}
+                {pdfUrl ? (
+                  <a
+                    href={pdfUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block text-sm text-rose hover:underline"
+                  >
+                    {t("View class format →")}
+                  </a>
+                ) : null}
+                {interested ? (
+                  <p className="text-sm font-medium text-teal">
+                    {t("✓ You're on the list — Mickey will reach out.")}
+                  </p>
+                ) : (
+                  <form
+                    action={async () => {
+                      "use server";
+                      await submitClassInterest(e.id);
+                    }}
+                  >
+                    <Button type="submit" variant="secondary">
+                      {t("I'm interested")}
+                    </Button>
+                  </form>
+                )}
+              </div>
+            );
+          })}
 
           {selectedCell.status === "scheduled" &&
           (selectedOccurrence?.is_video_session ?? me.session_mode === "virtual") ? (
