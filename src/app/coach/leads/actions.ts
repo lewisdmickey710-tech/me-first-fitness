@@ -326,7 +326,8 @@ export async function addMovementScreening(leadId: string, formData: FormData) {
   if (resultsError) throw new Error(resultsError.message);
 
   revalidatePath(`/coach/leads/${leadId}`);
-  redirect(`/coach/leads/${leadId}`);
+  revalidatePath(`/coach/leads/${leadId}/assessment`);
+  redirect(`/coach/leads/${leadId}/assessment`);
 }
 
 export async function convertLeadToClient(leadId: string, formData: FormData) {
@@ -485,4 +486,32 @@ export async function deleteLead(leadId: string) {
   revalidatePath("/coach/leads");
   revalidatePath("/coach/sign-ons");
   redirect("/coach/sign-ons");
+}
+
+// Records a starting track + phase against the lead (the same
+// preview_care_profile_id/preview_phase fields Test the Waters uses) --
+// but on its own, with none of enableLeadPreview's side effects (no
+// login grant, no email). Lets the assessment page's suggestion be
+// confirmed on the spot without turning Test the Waters on for someone
+// who's just converting right away.
+export async function setLeadStartingPoint(leadId: string, formData: FormData) {
+  const supabase = await createClient();
+
+  const careProfileId = String(formData.get("care_profile_id") ?? "").trim();
+  const phase = String(formData.get("phase") ?? "").trim();
+
+  if (!careProfileId) throw new Error("Pick a track.");
+  if (!(PREVIEW_PHASES as readonly string[]).includes(phase)) {
+    throw new Error("Pick a starting phase.");
+  }
+
+  const { error } = await supabase
+    .from("leads")
+    .update({ preview_care_profile_id: careProfileId, preview_phase: phase })
+    .eq("id", leadId);
+
+  if (error) throw new Error(error.message);
+
+  revalidatePath(`/coach/leads/${leadId}`);
+  revalidatePath(`/coach/leads/${leadId}/assessment`);
 }

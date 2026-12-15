@@ -331,7 +331,11 @@ export default async function DashboardPage() {
               >
                 <div>
                   <Link
-                    href={s.isLeadAssessment ? `/coach/leads/${s.clientId}` : `/coach/clients/${s.clientId}`}
+                    href={
+                      s.isLeadAssessment
+                        ? `/coach/leads/${s.clientId}/assessment`
+                        : `/coach/clients/${s.clientId}`
+                    }
                     className="font-medium text-ink hover:underline"
                   >
                     {s.clientName}
@@ -343,7 +347,15 @@ export default async function DashboardPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   {s.isLeadAssessment ? (
-                    <Badge tone="purple">Lead assessment</Badge>
+                    <>
+                      <Badge tone="purple">Lead assessment</Badge>
+                      <Link
+                        href={`/coach/leads/${s.clientId}/assessment`}
+                        className="text-sm font-medium text-rose hover:underline"
+                      >
+                        Start →
+                      </Link>
+                    </>
                   ) : s.isHeld ? (
                     <Badge tone="gray">On hold</Badge>
                   ) : s.isDone ? (

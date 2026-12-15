@@ -850,8 +850,8 @@ export function ScheduleGrid({
                 return (
                   <Link
                     key={`${a.leadId}-${a.timeOfDay}`}
-                    href={`/coach/leads/${a.leadId}`}
-                    title={`${a.leadName} — lead assessment, ${formatTimeOfDay(a.timeOfDay)} · tap to open their page`}
+                    href={`/coach/leads/${a.leadId}/assessment`}
+                    title={`${a.leadName} — lead assessment, ${formatTimeOfDay(a.timeOfDay)} · tap to start`}
                     className="absolute inset-x-0 z-10 flex items-center justify-center rounded-md border border-purple bg-purple text-[10px] font-medium leading-none text-white"
                     style={{ top: geometry.top, height: geometry.height }}
                   >

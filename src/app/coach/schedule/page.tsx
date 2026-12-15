@@ -616,7 +616,7 @@ export default async function CoachSchedulePage({
               <div className="flex items-center justify-between">
                 <div>
                   <Link
-                    href={`/coach/leads/${a.leadId}`}
+                    href={`/coach/leads/${a.leadId}/assessment`}
                     className="font-medium text-ink hover:text-rose"
                   >
                     {a.leadName}
