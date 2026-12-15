@@ -49,6 +49,7 @@ export default async function DashboardPage() {
     { data: checkins },
     { data: activities },
     { data: overduePayments },
+    { data: todayLeadAssessments },
   ] = await Promise.all([
     supabase
       .from("clients")
@@ -103,6 +104,21 @@ export default async function DashboardPage() {
         | { id: string; client_id: string; description: string; amount: number; due_date: string }[]
         | null;
     }>,
+    supabase
+      .from("lead_assessment_requests")
+      .select("id, lead_id, confirmed_date, confirmed_time, leads(name)")
+      .eq("status", "confirmed")
+      .eq("confirmed_date", today) as unknown as Promise<{
+      data:
+        | {
+            id: string;
+            lead_id: string;
+            confirmed_date: string;
+            confirmed_time: string | null;
+            leads: { name: string } | null;
+          }[]
+        | null;
+    }>,
   ]);
 
   const clientById = new Map((clients ?? []).map((c) => [c.id, c]));
@@ -148,6 +164,7 @@ export default async function DashboardPage() {
     isOneOff: boolean;
     isDone: boolean;
     isCancelled: boolean;
+    isLeadAssessment?: boolean;
   };
   const todaysSessions: TodaySession[] = [];
   const clientsSeenToday = new Set<string>();
@@ -195,6 +212,20 @@ export default async function DashboardPage() {
       isOneOff: true,
       isDone: loggedDates.has(`${o.client_id}:${today}`),
       isCancelled: false,
+    });
+  }
+  for (const a of todayLeadAssessments ?? []) {
+    todaysSessions.push({
+      clientId: a.lead_id,
+      clientName: a.leads?.name ?? "A lead",
+      userId: null,
+      timeOfDay: a.confirmed_time,
+      label: "Assessment",
+      isHeld: false,
+      isOneOff: true,
+      isDone: false,
+      isCancelled: false,
+      isLeadAssessment: true,
     });
   }
   todaysSessions.sort((a, b) => (a.timeOfDay ?? "99:99").localeCompare(b.timeOfDay ?? "99:99"));
@@ -300,7 +331,7 @@ export default async function DashboardPage() {
               >
                 <div>
                   <Link
-                    href={`/coach/clients/${s.clientId}`}
+                    href={s.isLeadAssessment ? `/coach/leads/${s.clientId}` : `/coach/clients/${s.clientId}`}
                     className="font-medium text-ink hover:underline"
                   >
                     {s.clientName}
@@ -311,7 +342,9 @@ export default async function DashboardPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  {s.isHeld ? (
+                  {s.isLeadAssessment ? (
+                    <Badge tone="purple">Lead assessment</Badge>
+                  ) : s.isHeld ? (
                     <Badge tone="gray">On hold</Badge>
                   ) : s.isDone ? (
                     <Badge tone="green">Logged</Badge>
@@ -326,7 +359,9 @@ export default async function DashboardPage() {
                       </Link>
                     </>
                   )}
-                  {s.isHeld ? null : <NudgeButton clientId={s.clientId} userId={s.userId} />}
+                  {s.isHeld || s.isLeadAssessment ? null : (
+                    <NudgeButton clientId={s.clientId} userId={s.userId} />
+                  )}
                 </div>
               </Card>
             ))}
