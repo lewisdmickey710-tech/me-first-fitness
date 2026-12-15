@@ -216,6 +216,23 @@ export default async function DashboardPage() {
       isCancelled: false,
     });
   }
+  // A lead assessment is "done" once a movement screening's been recorded
+  // for that lead on or after the day it was confirmed for -- there's no
+  // separate "mark complete" step, recording the screening (from the
+  // assessment page) IS logging the session, same as a real session's
+  // isDone is driven by a logged sessions row rather than a status flag.
+  const todayLeadIds = [...new Set((todayLeadAssessments ?? []).map((a) => a.lead_id))];
+  const screenedLeadIds = new Set<string>();
+  if (todayLeadIds.length > 0) {
+    const { data: screenings } = await supabase
+      .from("lead_movement_screenings")
+      .select("lead_id, date")
+      .in("lead_id", todayLeadIds);
+    for (const s of screenings ?? []) {
+      const assessment = (todayLeadAssessments ?? []).find((a) => a.lead_id === s.lead_id);
+      if (assessment && s.date >= assessment.confirmed_date) screenedLeadIds.add(s.lead_id);
+    }
+  }
   for (const a of todayLeadAssessments ?? []) {
     todaysSessions.push({
       clientId: a.lead_id,
@@ -225,7 +242,7 @@ export default async function DashboardPage() {
       label: "Assessment",
       isHeld: false,
       isOneOff: true,
-      isDone: false,
+      isDone: screenedLeadIds.has(a.lead_id),
       isCancelled: false,
       isLeadAssessment: true,
     });
@@ -352,12 +369,16 @@ export default async function DashboardPage() {
                   {s.isLeadAssessment ? (
                     <>
                       <Badge tone="purple">Lead assessment</Badge>
-                      <Link
-                        href={`/coach/leads/${s.clientId}/assessment`}
-                        className="text-sm font-medium text-rose hover:underline"
-                      >
-                        Start →
-                      </Link>
+                      {s.isDone ? (
+                        <Badge tone="green">Logged</Badge>
+                      ) : (
+                        <Link
+                          href={`/coach/leads/${s.clientId}/assessment`}
+                          className="text-sm font-medium text-rose hover:underline"
+                        >
+                          Start →
+                        </Link>
+                      )}
                     </>
                   ) : s.isHeld ? (
                     <Badge tone="gray">On hold</Badge>
