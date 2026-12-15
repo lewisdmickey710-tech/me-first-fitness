@@ -23,6 +23,7 @@ export default function CoachLayout({
           { href: "/coach/sign-ons", label: "Sign-ons" },
           { href: "/coach/sliding-scale", label: "Sliding Scale" },
           { href: "/coach/programs", label: "Programs" },
+          { href: "/coach/workout-library", label: "Workout Library" },
           { href: "/coach/community", label: "Community" },
           { href: "/coach/back-office", label: "Back Office" },
         ]}

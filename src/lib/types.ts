@@ -100,6 +100,15 @@ export interface SessionEntry {
   media_path?: string | null;
 }
 
+export interface CoachWorkoutTemplate {
+  id: string;
+  name: string;
+  entries: SessionEntry[];
+  source_session_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export type SessionType =
   | "program"
   | "freestyle"

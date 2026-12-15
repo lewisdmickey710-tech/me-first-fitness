@@ -927,6 +927,43 @@ async function syncClientCustomProgramDay(
   if (insertError) throw new Error(insertError.message);
 }
 
+// Keeps her personal workout library in sync with whatever she just
+// logged -- a named freestyle workout is, by definition, one she intends
+// to reuse, so there's no separate "save to library" step. Keyed by
+// exact name: logging the same name again (for a different client, or a
+// tweaked version) refreshes that one entry rather than piling up
+// duplicates, since the library is meant to reflect the latest version
+// of each named workout, not a history of every time it was run.
+async function saveFreestyleWorkoutToLibrary(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  name: string,
+  entries: SessionEntry[],
+  sourceSessionId: string | null
+) {
+  if (entries.length === 0) return;
+
+  const { data: existing } = await supabase
+    .from("coach_workout_templates")
+    .select("id")
+    .eq("name", name)
+    .maybeSingle();
+
+  if (existing) {
+    const { error } = await supabase
+      .from("coach_workout_templates")
+      .update({ entries, source_session_id: sourceSessionId, updated_at: new Date().toISOString() })
+      .eq("id", existing.id);
+    if (error) throw new Error(error.message);
+  } else {
+    const { error } = await supabase.from("coach_workout_templates").insert({
+      name,
+      entries,
+      source_session_id: sourceSessionId,
+    });
+    if (error) throw new Error(error.message);
+  }
+}
+
 export async function logSession(clientId: string, formData: FormData) {
   const supabase = await createClient();
 
@@ -1038,22 +1075,26 @@ export async function logSession(clientId: string, formData: FormData) {
     formData
   );
 
-  const { error } = await supabase.from("sessions").insert({
-    client_id: clientId,
-    day_label,
-    date,
-    entries,
-    rating: ratingRaw ? Number(ratingRaw) : null,
-    day_notes: day_notes || null,
-    logged_by: "coach",
-    session_type,
-    workout_name,
-    body_map,
-    payment_status: effectivePaymentStatus,
-    payment_id: paymentId,
-    nutrition_details: parseNutritionDetails(formData, session_type),
-    coached,
-  });
+  const { data: insertedSession, error } = await supabase
+    .from("sessions")
+    .insert({
+      client_id: clientId,
+      day_label,
+      date,
+      entries,
+      rating: ratingRaw ? Number(ratingRaw) : null,
+      day_notes: day_notes || null,
+      logged_by: "coach",
+      session_type,
+      workout_name,
+      body_map,
+      payment_status: effectivePaymentStatus,
+      payment_id: paymentId,
+      nutrition_details: parseNutritionDetails(formData, session_type),
+      coached,
+    })
+    .select("id")
+    .single();
 
   if (error) throw new Error(error.message);
 
@@ -1067,6 +1108,14 @@ export async function logSession(clientId: string, formData: FormData) {
 
   if (compPackageId && compPackageUse) {
     await applyCompPackageSessionUse(supabase, compPackageId, compPackageUse);
+  }
+
+  if (workout_name) {
+    try {
+      await saveFreestyleWorkoutToLibrary(supabase, workout_name, entries, insertedSession.id);
+    } catch (libraryError) {
+      console.error("Failed to save workout to library", libraryError);
+    }
   }
 
   // "Add this to their program" (freestyle) or "make this permanent"
@@ -1268,6 +1317,14 @@ export async function updateSession(
     { client_id: clientId, occurrence_date: date, status: "completed" },
     { onConflict: "client_id,occurrence_date" }
   );
+
+  if (workout_name) {
+    try {
+      await saveFreestyleWorkoutToLibrary(supabase, workout_name, entries, sessionId);
+    } catch (libraryError) {
+      console.error("Failed to save workout to library", libraryError);
+    }
+  }
 
   // Same as logSession -- "add to program" or "make permanent" on the
   // edit form fully replaces this client's version of that program day.
@@ -3817,4 +3874,15 @@ export async function coachCancelSessionAsClient(
   } catch (err) {
     console.error("Failed to mirror cancellation to booking partner", err);
   }
+}
+
+export async function deleteWorkoutLibraryEntry(templateId: string) {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("coach_workout_templates")
+    .delete()
+    .eq("id", templateId);
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/coach/workout-library");
 }
