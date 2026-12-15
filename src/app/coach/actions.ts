@@ -3886,3 +3886,113 @@ export async function deleteWorkoutLibraryEntry(templateId: string) {
 
   revalidatePath("/coach/workout-library");
 }
+
+// Pushes a saved freestyle workout into one of a care profile's 3 fixed
+// day slots for a phase, fully overwriting that day for every client
+// currently on that track/phase. Any entry that wasn't picked from the
+// exercise autocomplete (no exercise_id) gets a new exercises row
+// auto-created from its typed name, reusing an existing row with the
+// same name (case-insensitive) if one already exists -- resolved once
+// per unique name so logging the same freehand move twice in one
+// workout doesn't create two rows.
+export async function promoteWorkoutLibraryEntryToTrack(
+  templateId: string,
+  formData: FormData
+) {
+  const supabase = await createClient();
+
+  const careProfileId = String(formData.get("care_profile_id") ?? "").trim();
+  const phase = String(formData.get("phase") ?? "").trim();
+  const dayNumber = Number(formData.get("day_number"));
+  const dayLabel = String(formData.get("day_label") ?? "").trim();
+
+  if (!careProfileId) throw new Error("Pick a track.");
+  if (!["1", "2", "3", "4"].includes(phase)) throw new Error("Pick a phase.");
+  if (![1, 2, 3].includes(dayNumber)) throw new Error("Pick a day.");
+  if (!dayLabel) throw new Error("Day label is required.");
+
+  const { data: template, error: templateError } = await supabase
+    .from("coach_workout_templates")
+    .select("entries")
+    .eq("id", templateId)
+    .single();
+  if (templateError) throw new Error(templateError.message);
+
+  const entries = (template.entries ?? []) as SessionEntry[];
+  if (entries.length === 0) throw new Error("This workout has no exercises.");
+
+  const resolvedIdByName = new Map<string, string>();
+
+  async function resolveExerciseId(entry: SessionEntry): Promise<string> {
+    const explicitId = entry.substitute_exercise_id || entry.exercise_id;
+    if (explicitId) return explicitId;
+
+    const name = entry.exercise.trim();
+    const key = name.toLowerCase();
+    const cached = resolvedIdByName.get(key);
+    if (cached) return cached;
+
+    const { data: existing } = await supabase
+      .from("exercises")
+      .select("id")
+      .ilike("name", name)
+      .limit(1)
+      .maybeSingle();
+    if (existing) {
+      resolvedIdByName.set(key, existing.id);
+      return existing.id;
+    }
+
+    const { data: created, error: createError } = await supabase
+      .from("exercises")
+      .insert({ name })
+      .select("id")
+      .single();
+    if (createError) throw new Error(createError.message);
+    resolvedIdByName.set(key, created.id);
+    return created.id;
+  }
+
+  const seenExerciseIds = new Set<string>();
+  const rows: { exercise_id: string; sets: string | null; reps: string | null }[] = [];
+  for (const entry of entries) {
+    const exercise_id = await resolveExerciseId(entry);
+    if (seenExerciseIds.has(exercise_id)) continue;
+    seenExerciseIds.add(exercise_id);
+    rows.push({
+      exercise_id,
+      sets: entry.sets?.trim() || null,
+      reps: entry.reps?.trim() || null,
+    });
+  }
+
+  const { data: day, error: dayError } = await supabase
+    .from("program_days")
+    .upsert(
+      { care_profile_id: careProfileId, phase, day_number: dayNumber, day_label: dayLabel },
+      { onConflict: "care_profile_id,phase,day_number" }
+    )
+    .select("id")
+    .single();
+  if (dayError) throw new Error(dayError.message);
+
+  const { error: deleteError } = await supabase
+    .from("program_day_exercises")
+    .delete()
+    .eq("program_day_id", day.id);
+  if (deleteError) throw new Error(deleteError.message);
+
+  const { error: insertError } = await supabase.from("program_day_exercises").insert(
+    rows.map((r, i) => ({
+      program_day_id: day.id,
+      exercise_id: r.exercise_id,
+      position: i,
+      sets: r.sets,
+      reps: r.reps,
+    }))
+  );
+  if (insertError) throw new Error(insertError.message);
+
+  revalidatePath(`/coach/programs/${careProfileId}`);
+  revalidatePath("/coach/workout-library");
+}

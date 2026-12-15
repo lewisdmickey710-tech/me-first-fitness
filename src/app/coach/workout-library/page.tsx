@@ -1,7 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
-import { deleteWorkoutLibraryEntry } from "@/app/coach/actions";
-import { Badge, Card, EmptyState, Heart } from "@/components/ui";
+import {
+  deleteWorkoutLibraryEntry,
+  promoteWorkoutLibraryEntryToTrack,
+} from "@/app/coach/actions";
+import { Badge, Card, Collapsible, EmptyState, Heart, Input, Select } from "@/components/ui";
 import { ConfirmButton } from "@/components/confirm-button";
+import { PHASES } from "@/lib/constants";
 import type { CoachWorkoutTemplate } from "@/lib/types";
 
 type SourceSessionRow = {
@@ -16,6 +20,11 @@ export default async function CoachWorkoutLibraryPage() {
     .from("coach_workout_templates")
     .select("*")
     .order("updated_at", { ascending: false })) as { data: CoachWorkoutTemplate[] | null };
+
+  const { data: careProfiles } = (await supabase
+    .from("care_profiles")
+    .select("id, name")
+    .order("name")) as { data: { id: string; name: string }[] | null };
 
   const sourceSessionIds = [
     ...new Set((templates ?? []).map((t) => t.source_session_id).filter(Boolean)),
@@ -103,6 +112,59 @@ export default async function CoachWorkoutLibraryPage() {
                   ))}
                 </div>
                 <Badge tone="gray">{t.entries.length} exercise{t.entries.length === 1 ? "" : "s"}</Badge>
+
+                {careProfiles && careProfiles.length > 0 ? (
+                  <Collapsible label="Push to a track">
+                    <form
+                      action={promoteWorkoutLibraryEntryToTrack.bind(null, t.id)}
+                      className="space-y-2"
+                    >
+                      <div className="grid grid-cols-3 gap-2">
+                        <Select name="care_profile_id" required defaultValue="">
+                          <option value="" disabled>
+                            Track
+                          </option>
+                          {careProfiles.map((cp) => (
+                            <option key={cp.id} value={cp.id}>
+                              {cp.name}
+                            </option>
+                          ))}
+                        </Select>
+                        <Select name="phase" required defaultValue="">
+                          <option value="" disabled>
+                            Phase
+                          </option>
+                          {PHASES.filter((p) => p.id !== "n/a").map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </Select>
+                        <Select name="day_number" required defaultValue="">
+                          <option value="" disabled>
+                            Day
+                          </option>
+                          <option value="1">Day 1</option>
+                          <option value="2">Day 2</option>
+                          <option value="3">Day 3</option>
+                        </Select>
+                      </div>
+                      <Input
+                        name="day_label"
+                        placeholder="Day label (e.g. Legs & Glutes)"
+                        defaultValue={t.name}
+                        required
+                      />
+                      <ConfirmButton
+                        variant="secondary"
+                        className="text-xs"
+                        confirmText={`Push "${t.name}" into that track? This overwrites that day's exercises for every client currently on that track and phase.`}
+                      >
+                        Push to track
+                      </ConfirmButton>
+                    </form>
+                  </Collapsible>
+                ) : null}
               </Card>
             );
           })}
