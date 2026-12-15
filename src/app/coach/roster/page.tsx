@@ -762,6 +762,25 @@ export default async function RosterPage({
     const risk = riskByClient.get(client.id) ?? { score: 0, level: "low" as RiskLevel };
     const flags = computeFlags(client);
 
+    // Shown on every card regardless of whether it's crossed the
+    // inactivity threshold (that's what the "Inactive N+ days" flag is
+    // for) -- this is just the raw number, so a weekly scan of the whole
+    // roster shows the trend building before it ever becomes a flag.
+    const lastTracked = lastTrackedByClient.get(client.id);
+    const daysSinceActivity = lastTracked
+      ? Math.floor(
+          (new Date(today).getTime() - new Date(lastTracked).getTime()) / (1000 * 60 * 60 * 24)
+        )
+      : null;
+    const lastActiveLabel =
+      daysSinceActivity === null
+        ? "No activity logged yet"
+        : daysSinceActivity <= 0
+          ? "Active today"
+          : daysSinceActivity === 1
+            ? "Active yesterday"
+            : `Active ${daysSinceActivity}d ago`;
+
     return (
       <Card key={client.id} className="transition hover:border-rose/40">
         <Link href={`/coach/clients/${client.id}`}>
@@ -789,6 +808,7 @@ export default async function RosterPage({
                     ? ` · paired with ${clientNameById.get(client.partner_client_id)}`
                     : ""}
                 </p>
+                <p className="mt-0.5 text-xs text-gray">{lastActiveLabel}</p>
               </div>
             </div>
             <span
