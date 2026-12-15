@@ -2,10 +2,10 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { Badge, Card, EmptyState, Heart } from "@/components/ui";
 import { NudgeButton } from "@/components/nudge-button";
-import { formatTimeOfDay } from "@/lib/schedule";
+import { cadenceMatchesWeek, formatTimeOfDay, scheduleOccursOn } from "@/lib/schedule";
 import { nowInBusinessTz, toDateString } from "@/lib/timezone";
 import { MONTHLY_CHECKIN_INACTIVITY_DAYS_THRESHOLD } from "@/lib/risk";
-import type { Client } from "@/lib/types";
+import type { Client, ScheduleCadence } from "@/lib/types";
 
 const INACTIVE_AFTER_DAYS = 3;
 const SELF_LED_CHECKIN_WINDOW_DAYS = 30;
@@ -29,6 +29,8 @@ interface ScheduleRow {
   time_of_day: string;
   duration_minutes: number;
   label: string | null;
+  cadence: ScheduleCadence;
+  anchor_date: string;
 }
 
 export default async function DashboardPage() {
@@ -59,7 +61,7 @@ export default async function DashboardPage() {
       .is("archived_at", null) as unknown as Promise<{ data: Client[] | null }>,
     supabase
       .from("client_schedules")
-      .select("client_id, day_of_week, time_of_day, duration_minutes, label")
+      .select("client_id, day_of_week, time_of_day, duration_minutes, label, cadence, anchor_date")
       .eq("active", true) as unknown as Promise<{ data: ScheduleRow[] | null }>,
     supabase
       .from("session_occurrences")
@@ -170,7 +172,7 @@ export default async function DashboardPage() {
   const clientsSeenToday = new Set<string>();
 
   for (const s of schedules ?? []) {
-    if (s.day_of_week !== todayOfWeek) continue;
+    if (!scheduleOccursOn(s, today)) continue;
     if (virtualClientIds.has(s.client_id)) continue;
     const client = clientById.get(s.client_id);
     if (!client) continue;
@@ -258,6 +260,7 @@ export default async function DashboardPage() {
     if (dateStr < APP_LAUNCH_DATE) break;
     const dow = d.getUTCDay();
     for (const s of scheduleByDayOfWeek.get(dow) ?? []) {
+      if (!cadenceMatchesWeek(s.anchor_date, s.cadence, dateStr)) continue;
       const override = occByClientDate.get(`${s.client_id}:${dateStr}`);
       if (override && override.status !== "scheduled") continue;
       const endMinutes = timeToMinutes(s.time_of_day) + s.duration_minutes + 60;

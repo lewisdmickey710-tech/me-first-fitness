@@ -17,7 +17,7 @@ import {
 } from "@/lib/email";
 import { isLateCancellation, lateCancellationFeeAmount } from "@/lib/cancellation";
 import { parseNutritionDetails } from "@/lib/nutrition-session";
-import { DAY_NAMES, formatTimeOfDay } from "@/lib/schedule";
+import { cadenceMatchesWeek, DAY_NAMES, formatTimeOfDay } from "@/lib/schedule";
 import { sendPushToUser } from "@/lib/push";
 import { nowInBusinessTz, toDateString } from "@/lib/timezone";
 import { CALL_DURATION_MINUTES, VIDEO_SESSION_RATE } from "@/lib/video-session";
@@ -28,6 +28,7 @@ import type {
   BusinessSettings,
   Phase,
   RequestStatus,
+  ScheduleCadence,
   SessionEntry,
   SessionType,
 } from "@/lib/types";
@@ -609,7 +610,7 @@ async function coachBookSessionCore(
     await Promise.all([
       supabase
         .from("client_schedules")
-        .select("client_id, time_of_day, duration_minutes")
+        .select("client_id, time_of_day, duration_minutes, cadence, anchor_date")
         .eq("day_of_week", dayOfWeek)
         .eq("active", true),
       supabase
@@ -630,6 +631,7 @@ async function coachBookSessionCore(
   );
   const recurringConflict = (recurringSchedules ?? []).some((s) => {
     if (heldClientIds.has(s.client_id)) return false;
+    if (!cadenceMatchesWeek(s.anchor_date, s.cadence, date)) return false;
     // Any override for this client on this date (including a same-day
     // reschedule's new "scheduled" time) supersedes their recurring
     // default -- only "completed" leaves the default's own time in play.
@@ -2174,9 +2176,20 @@ export async function addClientSchedule(clientId: string, formData: FormData) {
   const label = String(formData.get("label") ?? "").trim();
   const durationRaw = String(formData.get("duration_minutes") ?? "60");
   const durationMinutes = durationRaw === "30" ? 30 : 60;
+  const cadenceRaw = String(formData.get("cadence") ?? "weekly");
+  const cadence: ScheduleCadence =
+    cadenceRaw === "biweekly" || cadenceRaw === "monthly" ? cadenceRaw : "weekly";
+  // anchor_date only matters once cadence isn't weekly (interval 1 always
+  // matches regardless of anchor) -- defaults to today so a weekly add
+  // doesn't force her to think about it.
+  const anchorDateRaw = String(formData.get("anchor_date") ?? "").trim();
+  const anchorDate = anchorDateRaw || toDateString(nowInBusinessTz());
 
   if (dayOfWeek === "" || !timeOfDay) {
     throw new Error("Day and time are required.");
+  }
+  if (cadence !== "weekly" && !anchorDateRaw) {
+    throw new Error("Pick which week this slot starts on.");
   }
 
   const { error } = await supabase.from("client_schedules").insert({
@@ -2185,6 +2198,8 @@ export async function addClientSchedule(clientId: string, formData: FormData) {
     time_of_day: timeOfDay,
     duration_minutes: durationMinutes,
     label: label || null,
+    cadence,
+    anchor_date: anchorDate,
   });
 
   if (error) throw new Error(error.message);
@@ -3509,7 +3524,7 @@ export async function blockOneCoachDate(
   const [{ data: schedules }, { data: dateOccurrences }] = await Promise.all([
     supabase
       .from("client_schedules")
-      .select("client_id, time_of_day")
+      .select("client_id, time_of_day, cadence, anchor_date")
       .eq("day_of_week", dayOfWeek)
       .eq("active", true),
     supabase
@@ -3524,6 +3539,7 @@ export async function blockOneCoachDate(
 
   const affectedIds = new Set<string>();
   for (const s of schedules ?? []) {
+    if (!cadenceMatchesWeek(s.anchor_date, s.cadence, date)) continue;
     if (!timeInBlockedRange(s.time_of_day)) continue;
     const existing = occurrenceByClient.get(s.client_id);
     if (existing && existing.status !== "scheduled") continue;

@@ -15,7 +15,7 @@ import {
 import { BUSINESS_TIMEZONE, convertWallTime, toDateString, nowInBusinessTz } from "@/lib/timezone";
 import { CALL_DURATION_MINUTES, VIDEO_SESSION_RATE } from "@/lib/video-session";
 import { clientHasOverdueBalance } from "@/lib/payment-status";
-import { formatTimeOfDay } from "@/lib/schedule";
+import { cadenceMatchesWeek, formatTimeOfDay } from "@/lib/schedule";
 import { sendNewRequestEmail, sendSessionCancelledByClientEmail } from "@/lib/email";
 import { getCoachEmail, getCoachUserId } from "@/lib/coach";
 import { sendPushToUser } from "@/lib/push";
@@ -407,12 +407,12 @@ export async function submitRequest(formData: FormData) {
       const admin = createAdminClient();
       const { data: sameDaySchedules } = await admin
         .from("client_schedules")
-        .select("time_of_day, duration_minutes")
+        .select("time_of_day, duration_minutes, cadence, anchor_date")
         .eq("day_of_week", dayOfWeek)
         .eq("active", true);
-      const recurringConflict = (sameDaySchedules ?? []).some((s) =>
-        overlaps(businessTime!, durationMinutes, s.time_of_day, s.duration_minutes)
-      );
+      const recurringConflict = (sameDaySchedules ?? [])
+        .filter((s) => cadenceMatchesWeek(s.anchor_date, s.cadence, businessDate))
+        .some((s) => overlaps(businessTime!, durationMinutes, s.time_of_day, s.duration_minutes));
 
       const { data: oneOffScheduled } = await admin
         .from("session_occurrences")
@@ -1459,14 +1459,15 @@ export async function logMyWorkout(programDayId: string, formData: FormData) {
   // logging a normal session, and a fully self-led client (no standing
   // schedule at all) correctly lands as solo every time.
   const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay();
-  const { data: scheduleMatch } = await supabase
+  const { data: scheduleMatches } = await supabase
     .from("client_schedules")
-    .select("id")
+    .select("id, cadence, anchor_date")
     .eq("client_id", me.id)
     .eq("day_of_week", dayOfWeek)
-    .eq("active", true)
-    .limit(1)
-    .maybeSingle();
+    .eq("active", true);
+  const scheduleMatch = (scheduleMatches ?? []).find((s) =>
+    cadenceMatchesWeek(s.anchor_date, s.cadence, date)
+  );
   const { data: occurrenceMatch } = await supabase
     .from("session_occurrences")
     .select("id")
@@ -1580,14 +1581,15 @@ export async function logRepeatWorkout(sourceSessionId: string, formData: FormDa
   // Same auto-detection as logMyWorkout -- coached if this date matches an
   // actual scheduled/confirmed time, solo otherwise.
   const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay();
-  const { data: scheduleMatch } = await supabase
+  const { data: scheduleMatches } = await supabase
     .from("client_schedules")
-    .select("id")
+    .select("id, cadence, anchor_date")
     .eq("client_id", me.id)
     .eq("day_of_week", dayOfWeek)
-    .eq("active", true)
-    .limit(1)
-    .maybeSingle();
+    .eq("active", true);
+  const scheduleMatch = (scheduleMatches ?? []).find((s) =>
+    cadenceMatchesWeek(s.anchor_date, s.cadence, date)
+  );
   const { data: occurrenceMatch } = await supabase
     .from("session_occurrences")
     .select("id")

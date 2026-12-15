@@ -4,7 +4,7 @@ import { coachCancelSession, coachCancelSessionAsClient } from "@/app/coach/acti
 import { ScheduleGrid, type RequestChip } from "./ScheduleGrid";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Badge, Card, EmptyState, Heart } from "@/components/ui";
-import { DAY_NAMES, formatTimeOfDay } from "@/lib/schedule";
+import { cadenceMatchesWeek, DAY_NAMES, formatTimeOfDay } from "@/lib/schedule";
 import { nowInBusinessTz, toDateString } from "@/lib/timezone";
 import { isLateCancellation, lateCancellationFeeAmount } from "@/lib/cancellation";
 import type {
@@ -335,6 +335,7 @@ export default async function CoachSchedulePage({
   }[] = [];
   for (const day of weekDays) {
     for (const s of scheduleByDayOfWeek.get(day.dayOfWeek) ?? []) {
+      if (!cadenceMatchesWeek(s.anchor_date, s.cadence, day.date)) continue;
       // A recurring day only shows as booked if nothing's overridden that
       // specific date away from it -- any occurrence override for this
       // date (cancelled, rescheduled, or a "scheduled" one-off time from
@@ -401,8 +402,9 @@ export default async function CoachSchedulePage({
   // outright -- realSessionCount, below, is what actually reflects "how
   // many sessions really happen that day."
   function sessionsForDate(dateStr: string, dayOfWeek: number): DaySession[] {
-    const fromSchedule: DaySession[] = (scheduleByDayOfWeek.get(dayOfWeek) ?? []).map(
-      (s) => ({
+    const fromSchedule: DaySession[] = (scheduleByDayOfWeek.get(dayOfWeek) ?? [])
+      .filter((s) => cadenceMatchesWeek(s.anchor_date, s.cadence, dateStr))
+      .map((s) => ({
         clientId: s.client_id,
         clientName: s.clients?.name ?? clientNameById.get(s.client_id) ?? "Client",
         timeOfDay: s.time_of_day,

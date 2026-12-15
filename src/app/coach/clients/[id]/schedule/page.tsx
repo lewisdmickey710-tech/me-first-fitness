@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { addClientSchedule, removeClientSchedule } from "@/app/coach/actions";
 import { Button, Card, EmptyState, Heart, Input, Select } from "@/components/ui";
 import { DAY_NAMES, formatSchedule } from "@/lib/schedule";
+import { toDateString } from "@/lib/timezone";
 import type { Client, ClientSchedule } from "@/lib/types";
 
 export default async function ClientSchedulePage({
@@ -54,7 +55,7 @@ export default async function ClientSchedulePage({
             <Card key={s.id} className="flex items-center justify-between">
               <div>
                 <p className="font-medium text-ink">
-                  {formatSchedule(s.day_of_week, s.time_of_day)}
+                  {formatSchedule(s.day_of_week, s.time_of_day, s.cadence)}
                   {s.duration_minutes !== 60 ? (
                     <span className="ml-2 text-sm font-normal text-rose">
                       {s.duration_minutes} min
@@ -131,6 +132,32 @@ export default async function ClientSchedulePage({
                 actually agreed to it with this client.
               </p>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-ink">
+                  Repeats
+                </label>
+                <Select name="cadence" defaultValue="weekly">
+                  <option value="weekly">Every week</option>
+                  <option value="biweekly">Every 2 weeks</option>
+                  <option value="monthly">Every 4 weeks</option>
+                </Select>
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-ink">
+                  Starting the week of
+                </label>
+                <Input
+                  name="anchor_date"
+                  type="date"
+                  defaultValue={toDateString(new Date())}
+                />
+              </div>
+            </div>
+            <p className="-mt-2 text-xs text-gray">
+              For every 2 or 4 weeks, pick the date of the first session —
+              it repeats from there. Ignored for a weekly slot.
+            </p>
             <div>
               <label className="mb-1 block text-sm font-medium text-ink">
                 Label <span className="font-normal text-gray">(optional)</span>

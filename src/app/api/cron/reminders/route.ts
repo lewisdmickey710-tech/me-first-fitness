@@ -13,7 +13,7 @@ import {
 import { getCoachEmail, getCoachUserId } from "@/lib/coach";
 import { sendPushToUser } from "@/lib/push";
 import { nowInBusinessTz, toDateString } from "@/lib/timezone";
-import { formatTimeOfDay, formatTimeOfDayForClient } from "@/lib/schedule";
+import { cadenceMatchesWeek, formatTimeOfDay, formatTimeOfDayForClient } from "@/lib/schedule";
 import {
   computeCancellationRisk,
   INACTIVITY_DAYS_THRESHOLD,
@@ -111,11 +111,14 @@ export async function GET(request: Request) {
 
   const { data: schedules } = await supabase
     .from("client_schedules")
-    .select("id, client_id, time_of_day, label, clients(name, user_id, timezone, language)")
+    .select(
+      "id, client_id, time_of_day, label, cadence, anchor_date, clients(name, user_id, timezone, language)"
+    )
     .eq("active", true)
     .eq("day_of_week", tomorrowDayOfWeek);
 
   for (const schedule of schedules ?? []) {
+    if (!cadenceMatchesWeek(schedule.anchor_date, schedule.cadence, tomorrowDateStr)) continue;
     const client = (schedule as unknown as {
       clients: { name: string; user_id: string | null; timezone: string; language: "en" | "es" } | null;
     }).clients;
@@ -662,7 +665,7 @@ export async function GET(request: Request) {
   if (upcomingBlocks && upcomingBlocks.length > 0) {
     const { data: allActiveSchedules } = await supabase
       .from("client_schedules")
-      .select("client_id, day_of_week, time_of_day")
+      .select("client_id, day_of_week, time_of_day, cadence, anchor_date")
       .eq("active", true);
 
     const { data: alreadyRemindedRows } = await supabase
@@ -681,6 +684,7 @@ export async function GET(request: Request) {
 
       for (const s of allActiveSchedules ?? []) {
         if (s.day_of_week !== dayOfWeek) continue;
+        if (!cadenceMatchesWeek(s.anchor_date, s.cadence, block.blocked_date)) continue;
         if (isPartial) {
           const norm = s.time_of_day.slice(0, 5);
           if (!(norm >= startNorm! && norm < endNorm!)) continue;
@@ -860,7 +864,7 @@ export async function GET(request: Request) {
         ] = await Promise.all([
           supabase
             .from("client_schedules")
-            .select("client_id, clients(name, user_id, session_mode)")
+            .select("client_id, cadence, anchor_date, clients(name, user_id, session_mode)")
             .eq("active", true)
             .eq("day_of_week", todayDayOfWeek),
           supabase
@@ -913,7 +917,7 @@ export async function GET(request: Request) {
           supabase.from("client_flag_overrides").select("client_id, until_date").eq("flag_key", "high_risk"),
           supabase
             .from("client_schedules")
-            .select("client_id, clients(name)")
+            .select("client_id, cadence, anchor_date, clients(name)")
             .eq("active", true)
             .eq("day_of_week", yesterdayDayOfWeek),
           supabase
@@ -958,7 +962,10 @@ export async function GET(request: Request) {
 
         const todayClientNames = new Set<string>();
         const todayInPersonUserIds = new Set<string>();
-        for (const row of [...(todaySchedules ?? []), ...(todayOneOffs ?? [])]) {
+        const todaySchedulesInCadence = (todaySchedules ?? []).filter((s) =>
+          cadenceMatchesWeek(s.anchor_date, s.cadence, todayDateStr)
+        );
+        for (const row of [...todaySchedulesInCadence, ...(todayOneOffs ?? [])]) {
           if (frozenClientIds.has(row.client_id)) continue;
           if (cancelledOrRescheduledTodayClientIds.has(row.client_id)) continue;
           const c = (row as unknown as {
@@ -1049,6 +1056,7 @@ export async function GET(request: Request) {
         );
         const notLoggedYesterdayNames = new Set<string>();
         for (const row of yesterdaySchedules ?? []) {
+          if (!cadenceMatchesWeek(row.anchor_date, row.cadence, yesterdayDateStr)) continue;
           if (frozenClientIds.has(row.client_id)) continue;
           if (loggedYesterdayClientIds.has(row.client_id)) continue;
           if (resolvedYesterdayClientIds.has(row.client_id)) continue;

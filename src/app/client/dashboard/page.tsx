@@ -527,7 +527,12 @@ export default async function ClientDashboard() {
           <p className="text-sm font-medium text-gray">{t("Next session")}</p>
           <p className="mt-1 text-lg font-semibold text-ink">
             {nextSession.timeOfDay
-              ? formatScheduleForClient(nextSession.date, nextSession.timeOfDay, me.timezone)
+              ? formatScheduleForClient(
+                  nextSession.date,
+                  nextSession.timeOfDay,
+                  me.timezone,
+                  nextSession.cadence
+                )
               : nextSession.date}
             {nextSession.label ? ` · ${nextSession.label}` : ""}
           </p>

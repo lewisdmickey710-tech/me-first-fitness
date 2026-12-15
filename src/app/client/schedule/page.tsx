@@ -7,7 +7,12 @@ import { cancelMySession, submitClassInterest } from "@/app/client/actions";
 import { Badge, Button, Card, Collapsible, EmptyState, Heart } from "@/components/ui";
 import { PaymentMethods } from "@/components/payment-methods";
 import { ConfirmButton } from "@/components/confirm-button";
-import { DAY_NAMES, formatTimeOfDay, formatTimeOfDayForClient } from "@/lib/schedule";
+import {
+  cadenceMatchesWeek,
+  DAY_NAMES,
+  formatTimeOfDay,
+  formatTimeOfDayForClient,
+} from "@/lib/schedule";
 import { hoursUntilOccurrence, LATE_CANCEL_NOTICE_HOURS } from "@/lib/cancellation";
 import { nowInBusinessTz, toDateString } from "@/lib/timezone";
 import { makeT } from "@/lib/i18n";
@@ -198,7 +203,9 @@ export default async function ClientSchedulePage({
     const date = new Date(Date.UTC(year, month, day));
     const dateStr = toDateString(date);
     const existing = occurrenceByDate.get(dateStr);
-    const isScheduledDay = scheduleByDayOfWeek.has(date.getUTCDay());
+    const isScheduledDay = (scheduleByDayOfWeek.get(date.getUTCDay()) ?? []).some((s) =>
+      cadenceMatchesWeek(s.anchor_date, s.cadence, dateStr)
+    );
     let status: string | null = existing ? existing.status : isScheduledDay ? "scheduled" : null;
     if (status === "scheduled" && dateStr < todayStr && !loggedSessionDates.has(dateStr)) {
       status = "needs_logging";
@@ -209,7 +216,9 @@ export default async function ClientSchedulePage({
   const selectedDate = dateParam ?? (monthKey === toDateString(now).slice(0, 7) ? todayStr : null);
   const selectedCell = cells.find((c) => c.date === selectedDate) ?? null;
   const selectedSchedules = selectedCell
-    ? scheduleByDayOfWeek.get(new Date(`${selectedCell.date}T00:00:00Z`).getUTCDay()) ?? []
+    ? (
+        scheduleByDayOfWeek.get(new Date(`${selectedCell.date}T00:00:00Z`).getUTCDay()) ?? []
+      ).filter((s) => cadenceMatchesWeek(s.anchor_date, s.cadence, selectedCell.date))
     : [];
   const selectedOccurrence = selectedDate ? occurrenceByDate.get(selectedDate) : undefined;
 

@@ -90,6 +90,7 @@ import {
   DAY_NAMES,
   formatSchedule,
   nextSessionForClient,
+  scheduleOccursOn,
   upcomingOccurrences,
 } from "@/lib/schedule";
 import { nowInBusinessTz, toDateString, US_TIMEZONES } from "@/lib/timezone";
@@ -1155,7 +1156,7 @@ function Overview({
               {nextSession ? (
                 <p className="mt-1 text-lg font-semibold text-ink">
                   {nextSession.timeOfDay
-                    ? formatSchedule(nextSession.dayOfWeek, nextSession.timeOfDay)
+                    ? formatSchedule(nextSession.dayOfWeek, nextSession.timeOfDay, nextSession.cadence)
                     : `${DAY_NAMES[nextSession.dayOfWeek]}, ${nextSession.date}`}
                   {nextSession.label ? ` · ${nextSession.label}` : ""}{" "}
                   <Badge tone={nextSession.isOneOff ? "teal" : "gray"}>
@@ -3113,7 +3114,7 @@ function AttendanceTab({
       d.setUTCDate(d.getUTCDate() - i);
       const dateStr = toDateString(d);
       if (dateStr < ATTENDANCE_APP_LAUNCH_DATE) break;
-      if (d.getUTCDay() !== s.day_of_week) continue;
+      if (!scheduleOccursOn(s, dateStr)) continue;
       if (resolvedDates.has(dateStr) || loggedDateSet.has(dateStr)) continue;
       pastUnresolved.push({
         date: dateStr,
@@ -3121,6 +3122,7 @@ function AttendanceTab({
         timeOfDay: s.time_of_day,
         label: s.label,
         scheduleId: s.id,
+        cadence: s.cadence,
       });
     }
   }
@@ -3132,7 +3134,7 @@ function AttendanceTab({
     return (
       <Card key={`${occ.scheduleId}-${occ.date}`}>
         <p className="font-medium text-ink">
-          {occ.date} · {formatSchedule(occ.dayOfWeek, occ.timeOfDay)}
+          {occ.date} · {formatSchedule(occ.dayOfWeek, occ.timeOfDay, occ.cadence)}
           {occ.label ? ` · ${occ.label}` : ""}
         </p>
         <form

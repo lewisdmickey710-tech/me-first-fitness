@@ -547,6 +547,8 @@ export interface ClientRecipe {
   created_at: string;
 }
 
+export type ScheduleCadence = "weekly" | "biweekly" | "monthly";
+
 export interface ClientSchedule {
   id: string;
   client_id: string;
@@ -555,6 +557,8 @@ export interface ClientSchedule {
   duration_minutes: number;
   label: string | null;
   active: boolean;
+  cadence: ScheduleCadence;
+  anchor_date: string;
   created_at: string;
 }
 

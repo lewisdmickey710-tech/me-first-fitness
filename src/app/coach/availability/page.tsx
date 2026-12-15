@@ -8,7 +8,7 @@ import {
 import { BlockHoursGrid } from "./BlockHoursGrid";
 import { BackLink } from "@/components/back-link";
 import { Button, Card, EmptyState, Heart, Input, Select, Textarea } from "@/components/ui";
-import { DAY_NAMES, formatTimeOfDay } from "@/lib/schedule";
+import { cadenceMatchesWeek, DAY_NAMES, formatTimeOfDay } from "@/lib/schedule";
 import { toDateString, nowInBusinessTz } from "@/lib/timezone";
 import type { ClientSchedule, CoachAvailability, CoachBlockedDate } from "@/lib/types";
 
@@ -131,6 +131,7 @@ export default async function CoachAvailabilityPage({
   }[] = [];
   for (const day of weekDays) {
     for (const s of scheduleByDayOfWeek.get(day.dayOfWeek) ?? []) {
+      if (!cadenceMatchesWeek(s.anchor_date, s.cadence, day.date)) continue;
       bookings.push({
         date: day.date,
         timeOfDay: s.time_of_day,

@@ -15,7 +15,8 @@ import {
 } from "@/lib/risk";
 import type { RiskLevel } from "@/lib/risk";
 import { toDateString, nowInBusinessTz } from "@/lib/timezone";
-import { formatTimeOfDay } from "@/lib/schedule";
+import { cadenceMatchesWeek, formatTimeOfDay } from "@/lib/schedule";
+import type { ScheduleCadence } from "@/lib/types";
 import { monthlyPaymentStatus, payAsYouGoStatus } from "@/lib/payment-status";
 import type { Client, OccurrenceStatus } from "@/lib/types";
 
@@ -170,10 +171,17 @@ export default async function RosterPage({
       : Promise.resolve({ data: [] }),
     supabase
       .from("client_schedules")
-      .select("client_id, day_of_week, time_of_day, duration_minutes")
+      .select("client_id, day_of_week, time_of_day, duration_minutes, cadence, anchor_date")
       .eq("active", true) as unknown as Promise<{
       data:
-        | { client_id: string; day_of_week: number; time_of_day: string; duration_minutes: number }[]
+        | {
+            client_id: string;
+            day_of_week: number;
+            time_of_day: string;
+            duration_minutes: number;
+            cadence: ScheduleCadence;
+            anchor_date: string;
+          }[]
         | null;
     }>,
     clientIds.length > 0
@@ -447,7 +455,13 @@ export default async function RosterPage({
   );
   const scheduleByDayOfWeek = new Map<
     number,
-    { client_id: string; time_of_day: string; duration_minutes: number }[]
+    {
+      client_id: string;
+      time_of_day: string;
+      duration_minutes: number;
+      cadence: ScheduleCadence;
+      anchor_date: string;
+    }[]
   >();
   for (const s of activeSchedules ?? []) {
     if (heldClientIds.has(s.client_id) || virtualClientIds.has(s.client_id)) continue;
@@ -464,7 +478,7 @@ export default async function RosterPage({
 
   type NextSession = { clientId: string; clientName: string; date: string; timeOfDay: string };
   let nextSession: NextSession | null = null;
-  const NEXT_SESSION_LOOKAHEAD_DAYS = 21;
+  const NEXT_SESSION_LOOKAHEAD_DAYS = 28;
   outer: for (let i = 0; i < NEXT_SESSION_LOOKAHEAD_DAYS; i++) {
     const d = new Date(`${nowBizDateStr}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + i);
@@ -473,6 +487,7 @@ export default async function RosterPage({
 
     const candidates: NextSession[] = [];
     for (const s of scheduleByDayOfWeek.get(dayOfWeek) ?? []) {
+      if (!cadenceMatchesWeek(s.anchor_date, s.cadence, dateStr)) continue;
       const override = occByClientDate.get(`${s.client_id}:${dateStr}`);
       if (override && override.status !== "completed") continue;
       candidates.push({
@@ -528,6 +543,7 @@ export default async function RosterPage({
     const dayOfWeek = d.getUTCDay();
 
     for (const s of scheduleByDayOfWeek.get(dayOfWeek) ?? []) {
+      if (!cadenceMatchesWeek(s.anchor_date, s.cadence, dateStr)) continue;
       const override = occByClientDate.get(`${s.client_id}:${dateStr}`);
       if (override && override.status !== "scheduled") continue;
       const endMinutes = timeToMinutes(s.time_of_day) + s.duration_minutes + 60;
