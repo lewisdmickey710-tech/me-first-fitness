@@ -28,7 +28,17 @@ export async function sendPushToUser(
   userId: string,
   payload: PushPayload
 ): Promise<void> {
-  if (!vapidPublicKey || !vapidPrivateKey) return;
+  if (!vapidPublicKey || !vapidPrivateKey) {
+    // Silent no-op used to mean a missing VAPID env var in production left
+    // zero trace anywhere -- every push attempt just vanished while email
+    // kept working fine, which is exactly what made this so hard to
+    // diagnose from the outside. Now it shows up in Vercel's logs instead.
+    console.error(
+      "sendPushToUser: VAPID keys not configured -- push skipped",
+      { hasPublicKey: !!vapidPublicKey, hasPrivateKey: !!vapidPrivateKey }
+    );
+    return;
+  }
 
   const { data: subs } = await admin
     .from("push_subscriptions")

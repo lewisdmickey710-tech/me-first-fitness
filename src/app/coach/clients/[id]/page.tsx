@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { CareProfilePicker } from "@/app/coach/roster/new/CareProfilePicker";
 import {
   addClientNote,
@@ -360,6 +361,22 @@ export default async function ClientDetailPage({
     .eq("client_id", id)
     .maybeSingle()) as { data: ClientIntake | null };
 
+  // push_subscriptions has no coach-read policy (it's keyed by auth user
+  // id, not client_id, and sending already goes through the admin client
+  // -- see 0108's own comment) -- read it the same way here, so she can
+  // actually see whether a client's device ever registered rather than
+  // debugging "they're not getting notifications" blind.
+  let pushSubscriptions: { id: string; user_agent: string | null; created_at: string }[] = [];
+  if (client.user_id) {
+    const admin = createAdminClient();
+    const { data } = await admin
+      .from("push_subscriptions")
+      .select("id, user_agent, created_at")
+      .eq("user_id", client.user_id)
+      .order("created_at", { ascending: false });
+    pushSubscriptions = data ?? [];
+  }
+
   const { data: activeCompPackage } = (await supabase
     .from("comp_session_packages")
     .select("*")
@@ -710,6 +727,7 @@ export default async function ClientDetailPage({
           milestones={milestones ?? []}
           otherClients={otherClients ?? []}
           flagOverrides={flagOverrides ?? []}
+          pushSubscriptions={pushSubscriptions}
         />
       )}
       {tab === "documents" && (
@@ -1385,6 +1403,7 @@ function ProfileTab({
   milestones,
   otherClients,
   flagOverrides,
+  pushSubscriptions,
 }: {
   client: Client;
   intake: ClientIntake | null;
@@ -1392,12 +1411,37 @@ function ProfileTab({
   milestones: ClientMilestone[];
   otherClients: { id: string; name: string }[];
   flagOverrides: ClientFlagOverride[];
+  pushSubscriptions: { id: string; user_agent: string | null; created_at: string }[];
 }) {
   const currentPartner = otherClients.find((c) => c.id === client.partner_client_id);
   const today = toDateString(new Date());
   const activeOverrides = flagOverrides.filter((o) => !o.until_date || o.until_date >= today);
   return (
     <div className="space-y-4">
+      <Card className="space-y-1">
+        <p className="font-medium text-rose">Push notifications</p>
+        {pushSubscriptions.length === 0 ? (
+          <p className="text-sm text-gray">
+            No device has ever registered for push notifications. They&apos;ll
+            still need to tap &quot;Turn on notifications&quot; inside the app
+            itself (not just allow it in their phone&apos;s system settings) —
+            that&apos;s what actually creates a working registration. If they
+            removed and re-added the app to their Home Screen, any earlier
+            registration is gone and they need to turn it on again.
+          </p>
+        ) : (
+          <p className="text-sm text-gray">
+            {pushSubscriptions.length} device{pushSubscriptions.length === 1 ? "" : "s"}{" "}
+            registered — most recent {pushSubscriptions[0].created_at.slice(0, 10)}
+            {pushSubscriptions[0].user_agent
+              ? ` (${pushSubscriptions[0].user_agent.slice(0, 60)})`
+              : ""}
+            . If they&apos;re still not getting pushes, the registration itself
+            is fine — the problem is elsewhere (push delivery config, or the
+            device silencing it at the OS level).
+          </p>
+        )}
+      </Card>
       <Card className="space-y-4">
         <p className="font-medium text-rose">Basic information</p>
         <form
