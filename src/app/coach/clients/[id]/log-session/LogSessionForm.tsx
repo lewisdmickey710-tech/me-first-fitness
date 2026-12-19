@@ -16,6 +16,7 @@ import type {
   NutritionSessionDetails,
   SessionEntry,
   SessionType,
+  TrainingSession,
 } from "@/lib/types";
 
 export interface ProgramDayOption {
@@ -111,6 +112,7 @@ export function LogSessionForm({
   defaultPhase,
   lastEntry,
   lastEntryReply = null,
+  lastWorkout = null,
   existingSession,
   activeCompPackage = null,
   sessionRate = null,
@@ -122,6 +124,14 @@ export function LogSessionForm({
   defaultPhase: string;
   lastEntry: LogEntry | null;
   lastEntryReply?: { emoji: string | null; note: string | null } | null;
+  // The last actual logged workout (sessions table, coach or solo),
+  // independent of lastEntry -- lastEntry is whichever of a session or a
+  // more-recent unstructured activity came last chronologically, so if
+  // she logged a walk yesterday, lastEntry has no exercises to build
+  // from at all even though the client trained with real exercises a few
+  // days before that. This is always that most recent real workout, so
+  // there's still something to start from or progress off of.
+  lastWorkout?: TrainingSession | null;
   existingSession?: ExistingSession | null;
   activeCompPackage?: CompSessionPackage | null;
   sessionRate?: number | null;
@@ -248,6 +258,24 @@ export function LogSessionForm({
     setRows([...filled, ...blankRows(2)]);
   }
 
+  function applyLastWorkout() {
+    if (!lastWorkout) return;
+    setSessionType("program");
+    setActiveDayKey(null);
+    setDayLabel(lastWorkout.day_label);
+    setDayLabelTouched(true);
+    const filled = lastWorkout.entries.map((e) => ({
+      id: newRowId(),
+      exercise: e.exercise,
+      sets: e.sets,
+      reps: e.reps,
+      weight: "",
+      notes: "",
+      exerciseId: e.exercise_id ?? undefined,
+    }));
+    setRows([...filled, ...blankRows(2)]);
+  }
+
   function clearTemplate() {
     setActiveDayKey(null);
     setDayLabel("");
@@ -353,6 +381,32 @@ export function LogSessionForm({
           ) : null}
           {lastEntry.session && lastEntry.session.entries.length > 0 ? (
             <Button type="button" variant="secondary" onClick={applyLastEntry}>
+              Use as starting point
+            </Button>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {lastWorkout && lastWorkout.id !== lastEntry?.session?.id ? (
+        <Card className="space-y-2 border-teal/30 bg-teal/5">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-medium text-ink">Last actual workout</p>
+            <p className="text-sm text-gray">{lastWorkout.date}</p>
+          </div>
+          <p className="text-sm font-medium text-ink">{lastWorkout.day_label}</p>
+          {lastWorkout.entries.length > 0 ? (
+            <ul className="space-y-0.5 text-sm text-gray">
+              {lastWorkout.entries.map((e, i) => (
+                <li key={i}>
+                  {e.exercise}
+                  {e.sets || e.reps ? ` — ${e.sets}x${e.reps}` : ""}
+                  {e.weight ? ` @ ${e.weight}` : ""}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {lastWorkout.entries.length > 0 ? (
+            <Button type="button" variant="secondary" onClick={applyLastWorkout}>
               Use as starting point
             </Button>
           ) : null}
