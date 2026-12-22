@@ -162,7 +162,7 @@ export default async function CoachActivityPage({
       id: `request:${r.id}`,
       kind: "request",
       created_at: r.created_at,
-      href: `/coach/clients/${r.client_id}`,
+      href: `/coach/clients/${r.client_id}?tab=requests`,
       title,
       body,
     });
@@ -174,7 +174,7 @@ export default async function CoachActivityPage({
       id: `cancel:${c.id}`,
       kind: "cancellation",
       created_at: c.created_at,
-      href: `/coach/clients/${c.client_id}`,
+      href: `/coach/clients/${c.client_id}?tab=attendance`,
       title: `${name} cancelled${c.status === "late_cancelled" ? " (late)" : ""}`,
       body: c.occurrence_date,
     });
@@ -185,7 +185,7 @@ export default async function CoachActivityPage({
       id: `solo:${s.id}`,
       kind: "solo_workout",
       created_at: s.created_at,
-      href: `/coach/clients/${s.client_id}`,
+      href: `/coach/clients/${s.client_id}?tab=log`,
       title: `${nameFor(s.client_id)} logged a solo workout`,
       body: s.day_label,
     });
@@ -196,7 +196,7 @@ export default async function CoachActivityPage({
       id: `activity:${a.id}`,
       kind: "activity",
       created_at: a.created_at,
-      href: `/coach/clients/${a.client_id}`,
+      href: `/coach/clients/${a.client_id}?tab=log`,
       title: `${nameFor(a.client_id)} logged an activity`,
       body: a.type,
     });
@@ -207,7 +207,7 @@ export default async function CoachActivityPage({
       id: `checkin:${ci.id}`,
       kind: "checkin",
       created_at: ci.created_at,
-      href: `/coach/clients/${ci.client_id}`,
+      href: `/coach/clients/${ci.client_id}?tab=checkins`,
       title: `${nameFor(ci.client_id)} logged a check-in`,
     });
   }
@@ -217,7 +217,7 @@ export default async function CoachActivityPage({
       id: `nutrition:${n.id}`,
       kind: "nutrition",
       created_at: n.created_at,
-      href: `/coach/clients/${n.client_id}`,
+      href: `/coach/clients/${n.client_id}?tab=log`,
       title: `${nameFor(n.client_id)} logged nutrition`,
       body: n.meal_label,
     });
