@@ -248,11 +248,17 @@ export default async function ClientDashboard() {
   const accentHex = THEME_SWATCHES[isClientTheme(me.theme) ? me.theme : "rose"].hex;
   const weeklyInPersonGoal =
     me.weekly_inperson_goal ?? (schedules ?? []).length;
-  const weeklySoloGoal = me.weekly_solo_goal ?? 0;
-  const weeklyGoalTotal = weeklyInPersonGoal + weeklySoloGoal;
-
   const inPersonCount = (weekSessions ?? []).filter((s) => s.coached).length;
   const soloCount = (weekSessions ?? []).filter((s) => !s.coached).length;
+  // Unlike in-person (which falls back to their standing schedule count),
+  // there's no equivalent default for solo -- a client with no explicit
+  // solo goal set used to fall back to 0, which gives solo zero room in
+  // the ring no matter how much they actually logged, so a solo workout
+  // could be done and still never show up at all. Falling back to
+  // whatever they actually did keeps it visible by default; an explicit
+  // goal she does set still works exactly as before (a real cap/target).
+  const weeklySoloGoal = me.weekly_solo_goal ?? soloCount;
+  const weeklyGoalTotal = weeklyInPersonGoal + weeklySoloGoal;
   const cancelledCount = (occurrences ?? []).filter(
     (o) =>
       o.occurrence_date >= weekStart &&

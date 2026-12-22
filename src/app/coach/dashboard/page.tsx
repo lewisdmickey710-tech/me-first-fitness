@@ -185,12 +185,18 @@ export default async function DashboardPage() {
     ) {
       continue;
     }
+    // A same-day time move (still "today", just a different hour) is
+    // recorded as a "scheduled" override whose notes carry the new time
+    // -- same pattern the one-off-request loop below already reads.
+    // Without this, the recurring slot's own (now stale) time_of_day
+    // always won out and the move never showed up here.
+    const movedTimeMatch = override?.notes?.match(/Confirmed request — (\d{2}:\d{2})/);
     clientsSeenToday.add(s.client_id);
     todaysSessions.push({
       clientId: s.client_id,
       clientName: client.name,
       userId: client.user_id,
-      timeOfDay: s.time_of_day,
+      timeOfDay: movedTimeMatch?.[1] ?? s.time_of_day,
       label: s.label,
       isHeld: heldClientIds.has(s.client_id),
       isOneOff: false,
