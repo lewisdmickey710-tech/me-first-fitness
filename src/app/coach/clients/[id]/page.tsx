@@ -34,6 +34,7 @@ import {
   setRequestStatus,
   sendTrackingNudge,
   startClientHold,
+  submitCheckin,
   setHoldRetainerWaived,
   switchClientToMonthlyCheckIn,
   switchClientToFullCoaching,
@@ -904,6 +905,7 @@ function Overview({
   });
 
   const boundAddNote = addClientNote.bind(null, client.id);
+  const boundSetGoals = submitCheckin.bind(null, client.id);
   const priorityNotes = notes.filter((n) => n.priority);
   const otherNotes = notes.filter((n) => !n.priority);
 
@@ -1304,6 +1306,59 @@ function Overview({
         <p className="mt-1 text-2xl font-semibold text-ink">
           {selfDrivenCount} logged
         </p>
+      </Card>
+
+      <Card>
+        <p className="text-sm font-medium text-gray">Weekly goals</p>
+        <p className="text-xs text-gray">
+          Feed their dashboard&apos;s movement and nutrition circles. Leave
+          blank to fall back to the default
+          {schedules.length > 0
+            ? ` (${schedules.length} session${schedules.length === 1 ? "" : "s"}/week, from their standing schedule)`
+            : ""}
+          .
+        </p>
+        <form action={boundSetGoals} className="mt-2 grid grid-cols-3 gap-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-ink">
+              In-person / week
+            </label>
+            <Input
+              name="weekly_inperson_goal"
+              type="number"
+              min={0}
+              step={1}
+              defaultValue={client.weekly_inperson_goal ?? ""}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-ink">
+              Solo workouts / week
+            </label>
+            <Input
+              name="weekly_solo_goal"
+              type="number"
+              min={0}
+              step={1}
+              defaultValue={client.weekly_solo_goal ?? ""}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-ink">
+              Meals logged / day
+            </label>
+            <Input
+              name="nutrition_goal"
+              type="number"
+              min={0}
+              step={1}
+              defaultValue={client.nutrition_goal ?? ""}
+            />
+          </div>
+          <Button type="submit" variant="secondary" className="col-span-3">
+            Save goals
+          </Button>
+        </form>
       </Card>
 
       <Card>
