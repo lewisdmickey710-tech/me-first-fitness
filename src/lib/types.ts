@@ -528,7 +528,33 @@ export interface ClientNutritionLog {
   photo_path: string | null;
   recipe_id: string | null;
   servings_logged: number | null;
+  food_item_id: string | null;
+  food_quantity: number | null;
+  food_quantity_unit: "g" | "serving" | null;
   created_at: string;
+}
+
+export interface FoodItem {
+  id: string;
+  source: "openfoodfacts" | "usda" | "custom";
+  external_id: string | null;
+  barcode: string | null;
+  name: string;
+  brand: string | null;
+  default_serving_label: string | null;
+  default_serving_grams: number | null;
+  calories_per_100g: number | null;
+  protein_g_per_100g: number | null;
+  carbs_g_per_100g: number | null;
+  fat_g_per_100g: number | null;
+  calories_per_serving: number | null;
+  protein_g_per_serving: number | null;
+  carbs_g_per_serving: number | null;
+  fat_g_per_serving: number | null;
+  is_shared: boolean;
+  created_by_client_id: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ClientRecipe {
