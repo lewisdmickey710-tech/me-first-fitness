@@ -3796,6 +3796,43 @@ function SymptomsTab({ symptomLogs }: { symptomLogs: SharedSymptomDayLog[] }) {
   );
 }
 
+function groupNutritionLogsByDate(
+  logs: ClientNutritionLog[]
+): { date: string; entries: ClientNutritionLog[] }[] {
+  const byDate = new Map<string, ClientNutritionLog[]>();
+  for (const log of logs) {
+    const list = byDate.get(log.log_date);
+    if (list) list.push(log);
+    else byDate.set(log.log_date, [log]);
+  }
+  return [...byDate.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([date, entries]) => ({
+      date,
+      entries: entries
+        .slice()
+        .sort((a, b) => a.created_at.localeCompare(b.created_at)),
+    }));
+}
+
+function sumNutritionTotals(entries: ClientNutritionLog[]) {
+  const fields = ["calories", "protein_g", "carbs_g", "fat_g"] as const;
+  const totals: Record<(typeof fields)[number], number | null> = {
+    calories: null,
+    protein_g: null,
+    carbs_g: null,
+    fat_g: null,
+  };
+  for (const field of fields) {
+    const sum = entries.reduce((acc, e) => acc + (e[field] ?? 0), 0);
+    const anySet = entries.some((e) => e[field] != null);
+    totals[field] = anySet ? Math.round(sum) : null;
+  }
+  return totals.calories != null || totals.protein_g != null || totals.carbs_g != null || totals.fat_g != null
+    ? totals
+    : null;
+}
+
 async function NutritionTab({
   nutritionLogs,
   recipes,
@@ -3859,50 +3896,71 @@ async function NutritionTab({
         />
       ) : (
         <div className="mt-2 space-y-2">
-          {nutritionLogs.map((n) => (
-            <Card key={n.id}>
-              <div className="flex items-center justify-between">
-                <p className="font-medium text-ink">
-                  {n.log_date}
-                  {n.meal_label ? ` · ${n.meal_label}` : ""}
-                </p>
-              </div>
-              {n.photo_path && photoUrlByPath.has(n.photo_path) ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={photoUrlByPath.get(n.photo_path)}
-                  alt="Food photo"
-                  className="mt-2 max-h-64 w-full rounded-xl object-cover"
-                />
-              ) : null}
-              {n.description ? (
-                <p className="mt-1 text-sm text-ink">{n.description}</p>
-              ) : null}
-              <p className="mt-1 text-xs text-gray">
-                {[
-                  n.hunger_before ? `hunger ${n.hunger_before}/10` : null,
-                  n.fullness_after ? `fullness ${n.fullness_after}/10` : null,
-                  n.satisfaction ? `satisfaction ${n.satisfaction}/5` : null,
-                  n.calories ? `${n.calories} cal` : null,
-                  n.protein_g ? `${n.protein_g}g protein` : null,
-                  n.carbs_g ? `${n.carbs_g}g carbs` : null,
-                  n.fat_g ? `${n.fat_g}g fat` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-              {n.notes ? (
-                <p className="mt-1 text-sm text-gray">{n.notes}</p>
-              ) : null}
-              <ItemReplyEditor
-                clientId={clientId}
-                itemType="nutrition"
-                itemId={n.id}
-                initialEmoji={replyByItemKey.get(`nutrition:${n.id}`)?.emoji ?? null}
-                initialNote={replyByItemKey.get(`nutrition:${n.id}`)?.note ?? null}
-              />
-            </Card>
-          ))}
+          {groupNutritionLogsByDate(nutritionLogs).map((day) => {
+            const dayTotals = sumNutritionTotals(day.entries);
+            return (
+              <Card key={day.date}>
+                <div className="flex items-center justify-between">
+                  <p className="font-medium text-ink">{day.date}</p>
+                  {dayTotals ? (
+                    <p className="text-xs text-gray">
+                      {[
+                        dayTotals.calories != null ? `${dayTotals.calories} cal` : null,
+                        dayTotals.protein_g != null ? `${dayTotals.protein_g}g protein` : null,
+                        dayTotals.carbs_g != null ? `${dayTotals.carbs_g}g carbs` : null,
+                        dayTotals.fat_g != null ? `${dayTotals.fat_g}g fat` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="mt-2 divide-y divide-grayLt">
+                  {day.entries.map((n) => (
+                    <div key={n.id} className="py-2 first:pt-0 last:pb-0">
+                      <p className="text-sm font-medium text-ink">
+                        {n.meal_label || "Meal"}
+                      </p>
+                      {n.photo_path && photoUrlByPath.has(n.photo_path) ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={photoUrlByPath.get(n.photo_path)}
+                          alt="Food photo"
+                          className="mt-2 max-h-64 w-full rounded-xl object-cover"
+                        />
+                      ) : null}
+                      {n.description ? (
+                        <p className="mt-1 text-sm text-ink">{n.description}</p>
+                      ) : null}
+                      <p className="mt-1 text-xs text-gray">
+                        {[
+                          n.hunger_before ? `hunger ${n.hunger_before}/10` : null,
+                          n.fullness_after ? `fullness ${n.fullness_after}/10` : null,
+                          n.satisfaction ? `satisfaction ${n.satisfaction}/5` : null,
+                          n.calories ? `${n.calories} cal` : null,
+                          n.protein_g ? `${n.protein_g}g protein` : null,
+                          n.carbs_g ? `${n.carbs_g}g carbs` : null,
+                          n.fat_g ? `${n.fat_g}g fat` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                      {n.notes ? (
+                        <p className="mt-1 text-sm text-gray">{n.notes}</p>
+                      ) : null}
+                      <ItemReplyEditor
+                        clientId={clientId}
+                        itemType="nutrition"
+                        itemId={n.id}
+                        initialEmoji={replyByItemKey.get(`nutrition:${n.id}`)?.emoji ?? null}
+                        initialNote={replyByItemKey.get(`nutrition:${n.id}`)?.note ?? null}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>
