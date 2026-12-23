@@ -23,7 +23,7 @@ import type { PaymentSchedule, SessionEntry } from "@/lib/types";
 import { isClientTheme, type ClientTheme } from "@/lib/theme";
 import { parseHabitDetailsFormData } from "@/lib/habits";
 import { scaledNutrition } from "@/lib/recipes";
-import { scaledFoodNutrition } from "@/lib/food-items";
+import { foodUnitSize, formatFoodQuantity, isFoodUnit, scaledFoodNutrition } from "@/lib/food-items";
 import { searchExternalFoods, fetchOpenFoodFactsByBarcode } from "@/lib/food-lookup";
 import type { FoodItem } from "@/lib/types";
 
@@ -2314,7 +2314,7 @@ export async function logFoodItem(formData: FormData) {
     throw new Error("Quantity must be a positive number.");
   }
   const unit = String(formData.get("unit") ?? "serving");
-  if (unit !== "g" && unit !== "serving") throw new Error("Invalid unit.");
+  if (!isFoodUnit(unit)) throw new Error("Invalid unit.");
 
   const supabase = await createClient();
   const { data: item, error: itemError } = (await supabase
@@ -2325,16 +2325,22 @@ export async function logFoodItem(formData: FormData) {
   if (itemError) throw new Error(itemError.message);
   if (!item) throw new Error("Food not found.");
 
+  const unitSize = foodUnitSize(item, unit);
+  if (!unitSize) throw new Error("That unit can't be used for this food.");
   const nutrition = scaledFoodNutrition(item, quantity, unit);
-  const mealLabel = String(formData.get("meal_label") ?? "").trim() || item.name;
+  const typedMeal = String(formData.get("meal_label") ?? "").trim();
+  const amount = formatFoodQuantity(quantity, unit);
 
   const { error } = await supabase.from("client_nutrition_logs").insert({
     client_id: me.id,
     log_date: logDate,
-    meal_label: mealLabel,
+    meal_label: typedMeal || item.name,
+    description: typedMeal ? `${item.name} — ${amount}` : amount,
     food_item_id: foodItemId,
-    food_quantity: quantity,
-    food_quantity_unit: unit,
+    // Stored in grams or servings whatever unit was picked; the amount as
+    // the client entered it is kept in the description.
+    food_quantity: unit === "serving" ? quantity : Math.round(quantity * unitSize.size * 1000) / 1000,
+    food_quantity_unit: unit === "serving" ? "serving" : unitSize.basis,
     calories: nutrition.calories,
     protein_g: nutrition.protein_g,
     carbs_g: nutrition.carbs_g,

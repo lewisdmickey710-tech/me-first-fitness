@@ -108,8 +108,32 @@ type UsdaFood = {
   brandOwner?: string;
   servingSize?: number;
   servingSizeUnit?: string;
+  householdServingFullText?: string;
+  foodMeasures?: { disseminationText?: string; gramWeight?: number; rank?: number }[];
   foodNutrients?: UsdaNutrient[];
 };
+
+// Branded foods give a serving size, often with a household version
+// ("2 Tbsp"); generic ones give a list of measures instead ("1 medium",
+// "1 cup, sliced"), where a medium whole one is the most useful unit.
+function usdaServing(f: UsdaFood): { label: string | null; grams: number | null } {
+  if (f.servingSize != null && f.servingSize > 0 && f.servingSizeUnit) {
+    const raw = f.servingSizeUnit.toLowerCase();
+    const unit = raw.startsWith("g") ? "g" : raw.startsWith("m") ? "ml" : null;
+    const size = `${f.servingSize} ${unit ?? f.servingSizeUnit}`;
+    const household = f.householdServingFullText?.trim();
+    return {
+      label: household ? `${household} (${size})` : size,
+      grams: unit ? f.servingSize : null,
+    };
+  }
+  const measures = (f.foodMeasures ?? [])
+    .filter((m) => m.disseminationText && !/not specified/i.test(m.disseminationText) && (m.gramWeight ?? 0) > 0)
+    .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+  const measure = measures.find((m) => /medium/i.test(m.disseminationText!)) ?? measures[0];
+  if (!measure) return { label: null, grams: null };
+  return { label: `${measure.disseminationText} (${measure.gramWeight} g)`, grams: measure.gramWeight! };
+}
 
 // The search endpoint reports these per 100g regardless of food type.
 // Matched by nutrientId first (stable), falling back to name (defensive
@@ -125,19 +149,15 @@ function parseUsdaFood(f: UsdaFood): ExternalFoodResult | null {
   const name = (f.description ?? "").trim();
   if (!name || f.fdcId == null) return null;
   const nutrients = f.foodNutrients ?? [];
-  const servingGrams =
-    f.servingSize != null && (f.servingSizeUnit ?? "").toLowerCase().startsWith("g")
-      ? f.servingSize
-      : null;
+  const serving = usdaServing(f);
   return {
     source: "usda",
     external_id: String(f.fdcId),
     barcode: null,
     name,
     brand: f.brandOwner ?? null,
-    default_serving_label:
-      f.servingSize != null && f.servingSizeUnit ? `${f.servingSize}${f.servingSizeUnit}` : null,
-    default_serving_grams: servingGrams,
+    default_serving_label: serving.label,
+    default_serving_grams: serving.grams,
     calories_per_100g: usdaNutrientValue(nutrients, 1008, /^energy$/i),
     protein_g_per_100g: usdaNutrientValue(nutrients, 1003, /protein/i),
     carbs_g_per_100g: usdaNutrientValue(nutrients, 1005, /carbohydrate/i),

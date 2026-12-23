@@ -39,7 +39,7 @@ export default async function FoodLibraryPage() {
           <Input name="name" placeholder="Name" required />
           <div className="grid grid-cols-2 gap-2">
             <Input name="brand" placeholder="Brand (optional)" />
-            <Input name="default_serving_label" placeholder="Serving (e.g. 1 scoop, 2 pancakes)" />
+            <Input name="default_serving_label" placeholder="Serving (e.g. 1 scoop, 30 g)" />
           </div>
           <div className="grid grid-cols-4 gap-2">
             <Input name="calories" type="number" min={0} placeholder="Calories" />

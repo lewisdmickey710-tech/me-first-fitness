@@ -37,7 +37,7 @@ export default async function EditFoodItemPage({
             <Input name="brand" placeholder="Brand (optional)" defaultValue={item.brand ?? ""} />
             <Input
               name="default_serving_label"
-              placeholder="Serving (e.g. 1 scoop, 2 pancakes)"
+              placeholder="Serving (e.g. 1 scoop, 30 g)"
               defaultValue={item.default_serving_label ?? ""}
             />
           </div>

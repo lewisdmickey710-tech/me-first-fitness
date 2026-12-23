@@ -7,9 +7,17 @@ import {
   logFoodItem,
   addPersonalFoodItem,
 } from "@/app/client/actions";
-import { scaledFoodNutrition, defaultFoodQuantity, foodServingLabel } from "@/lib/food-items";
+import {
+  availableFoodUnits,
+  convertFoodQuantity,
+  defaultFoodQuantity,
+  foodServingLabel,
+  foodUnitSize,
+  scaledFoodNutrition,
+  type FoodUnit,
+} from "@/lib/food-items";
 import { BarcodeScanner } from "@/components/barcode-scanner";
-import { Badge, Button, Card, Collapsible, Input } from "@/components/ui";
+import { Badge, Button, Card, Collapsible, Input, Select } from "@/components/ui";
 import { makeT, type Locale } from "@/lib/i18n";
 import type { FoodItem } from "@/lib/types";
 
@@ -37,8 +45,8 @@ export function FoodLogger({
   const [scannerOpen, setScannerOpen] = useState(false);
   const [notFoundMsg, setNotFoundMsg] = useState<string | null>(null);
   const [selected, setSelected] = useState<FoodItem | null>(null);
-  const [quantity, setQuantity] = useState(1);
-  const [unit, setUnit] = useState<"g" | "serving">("serving");
+  const [quantity, setQuantity] = useState("1");
+  const [unit, setUnit] = useState<FoodUnit>("serving");
   const [mealLabel, setMealLabel] = useState("");
   const [logDate, setLogDate] = useState(todayStr);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +81,7 @@ export function FoodLogger({
     setNotFoundMsg(null);
     setSelected(item);
     const def = defaultFoodQuantity(item);
-    setQuantity(def.quantity);
+    setQuantity(String(def.quantity));
     setUnit(def.unit);
     setMealLabel("");
     setLogDate(todayStr);
@@ -93,13 +101,21 @@ export function FoodLogger({
       .finally(() => setSearching(false));
   }
 
+  function changeUnit(next: FoodUnit) {
+    if (selected && Number(quantity) > 0) {
+      const converted = convertFoodQuantity(selected, Number(quantity), unit, next);
+      if (converted != null) setQuantity(String(converted));
+    }
+    setUnit(next);
+  }
+
   function submitLog(e: React.FormEvent) {
     e.preventDefault();
     if (!selected) return;
     setError(null);
     const formData = new FormData();
     formData.set("food_item_id", selected.id);
-    formData.set("quantity", String(quantity));
+    formData.set("quantity", quantity);
     formData.set("unit", unit);
     formData.set("meal_label", mealLabel);
     formData.set("log_date", logDate);
@@ -115,7 +131,9 @@ export function FoodLogger({
     });
   }
 
-  const preview = selected ? scaledFoodNutrition(selected, quantity, unit) : null;
+  const amount = Number(quantity);
+  const preview = selected && amount > 0 ? scaledFoodNutrition(selected, amount, unit) : null;
+  const volumeIsEstimate = selected ? foodUnitSize(selected, unit)?.estimated : false;
 
   return (
     <Card className="space-y-3">
@@ -185,14 +203,39 @@ export function FoodLogger({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-ink">
-                {unit === "g" ? t("Grams eaten") : t("Servings eaten")}
+                {t("Amount")}
               </label>
               <Input
                 type="number"
-                min={0.1}
+                inputMode="decimal"
+                min={0}
                 step="any"
+                required
+                aria-label={t("Amount")}
                 value={quantity}
-                onChange={(e) => setQuantity(Number(e.target.value) || 0)}
+                onChange={(e) => setQuantity(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-ink">{t("Unit")}</label>
+              <Select
+                aria-label={t("Unit")}
+                value={unit}
+                onChange={(e) => changeUnit(e.target.value as FoodUnit)}
+              >
+                {availableFoodUnits(selected).map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {t(u.label)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-ink">{t("Meal")}</label>
+              <Input
+                value={mealLabel}
+                onChange={(e) => setMealLabel(e.target.value)}
+                placeholder={t("e.g. Lunch")}
               />
             </div>
             <div>
@@ -200,14 +243,11 @@ export function FoodLogger({
               <Input type="date" value={logDate} onChange={(e) => setLogDate(e.target.value)} required />
             </div>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-ink">{t("Meal")}</label>
-            <Input
-              value={mealLabel}
-              onChange={(e) => setMealLabel(e.target.value)}
-              placeholder={t("e.g. Lunch")}
-            />
-          </div>
+          {volumeIsEstimate ? (
+            <p className="text-xs text-gray">
+              {t("Estimate: we don't know what this food weighs by volume, so this treats it like water. Grams or ounces will be more accurate.")}
+            </p>
+          ) : null}
           {preview ? (
             <p className="text-xs text-gray">
               {[
@@ -220,7 +260,7 @@ export function FoodLogger({
                 .join(" · ") || t("No macros known for this food yet -- it'll log with no numbers.")}
             </p>
           ) : null}
-          <Button type="submit" disabled={isPending} className="w-full">
+          <Button type="submit" disabled={isPending || !(amount > 0)} className="w-full">
             {isPending ? t("Saving…") : t("Log it")}
           </Button>
         </form>
@@ -270,7 +310,7 @@ function AddCustomFoodForm({
       <Input name="name" placeholder={t("Name")} required />
       <div className="grid grid-cols-2 gap-2">
         <Input name="brand" placeholder={t("Brand (optional)")} />
-        <Input name="default_serving_label" placeholder={t("Serving (e.g. 1 scoop)")} />
+        <Input name="default_serving_label" placeholder={t("Serving (e.g. 1 scoop, 30 g)")} />
       </div>
       <div className="grid grid-cols-4 gap-2">
         <Input name="calories" type="number" min={0} placeholder={t("Calories")} />
