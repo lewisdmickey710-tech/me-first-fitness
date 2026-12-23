@@ -57,6 +57,11 @@ export function FoodLogger({
         .then((found) => {
           if (searchSeq.current === seq) setResults(found);
         })
+        .catch((err) => {
+          if (searchSeq.current === seq) {
+            setError(err instanceof Error ? err.message : "Something went wrong.");
+          }
+        })
         .finally(() => {
           if (searchSeq.current === seq) setSearching(false);
         });
@@ -77,6 +82,7 @@ export function FoodLogger({
 
   function onBarcodeDetected(barcode: string) {
     setScannerOpen(false);
+    setError(null);
     setSearching(true);
     lookupFoodByBarcode(barcode)
       .then((item) => {
@@ -119,6 +125,8 @@ export function FoodLogger({
           📷 {t("Scan barcode")}
         </Button>
       </div>
+
+      {error ? <p className="text-sm text-pink">{error}</p> : null}
 
       {!selected ? (
         <>
@@ -212,7 +220,6 @@ export function FoodLogger({
                 .join(" · ") || t("No macros known for this food yet -- it'll log with no numbers.")}
             </p>
           ) : null}
-          {error ? <p className="text-sm text-pink">{error}</p> : null}
           <Button type="submit" disabled={isPending} className="w-full">
             {isPending ? t("Saving…") : t("Log it")}
           </Button>
