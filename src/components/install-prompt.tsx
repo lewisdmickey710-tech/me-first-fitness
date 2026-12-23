@@ -56,8 +56,11 @@ export function InstallPrompt() {
 
   if (!visible) return null;
 
+  // Sticky, not fixed: it stays in view but keeps its own space at the end of
+  // the page, so the last button can always scroll clear of it. Below z-50 so
+  // it never covers a pop-up.
   return (
-    <div className="fixed inset-x-0 bottom-0 z-50 border-t border-grayLt bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.08)]">
+    <div className="sticky bottom-0 z-30 border-t border-grayLt bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.08)]">
       <div className="mx-auto flex max-w-md items-start gap-3">
         <div className="flex-1 text-sm text-ink">
           <p className="font-medium">Add {BRAND.name} to your home screen</p>
