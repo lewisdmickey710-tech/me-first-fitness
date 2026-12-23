@@ -4012,3 +4012,77 @@ export async function promoteWorkoutLibraryEntryToTrack(
   revalidatePath(`/coach/programs/${careProfileId}`);
   revalidatePath("/coach/workout-library");
 }
+
+// Coach's shared food library -- visible to every client (see food_items
+// RLS). Described the same "whole amount, however it's known" way as a
+// client_recipe (per-serving macros), consistent with how she already
+// enters nutrition info elsewhere in the app.
+export async function addSharedFoodItem(formData: FormData) {
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) throw new Error("Name is required.");
+
+  const numOrNull = (key: string) => {
+    const raw = String(formData.get(key) ?? "").trim();
+    return raw ? Number(raw) : null;
+  };
+  const textOrNull = (key: string) => {
+    const raw = String(formData.get(key) ?? "").trim();
+    return raw || null;
+  };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("food_items").insert({
+    source: "custom",
+    name,
+    brand: textOrNull("brand"),
+    default_serving_label: textOrNull("default_serving_label"),
+    calories_per_serving: numOrNull("calories"),
+    protein_g_per_serving: numOrNull("protein_g"),
+    carbs_g_per_serving: numOrNull("carbs_g"),
+    fat_g_per_serving: numOrNull("fat_g"),
+    is_shared: true,
+  });
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/coach/food-library");
+}
+
+export async function updateFoodItem(foodItemId: string, formData: FormData) {
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) throw new Error("Name is required.");
+
+  const numOrNull = (key: string) => {
+    const raw = String(formData.get(key) ?? "").trim();
+    return raw ? Number(raw) : null;
+  };
+  const textOrNull = (key: string) => {
+    const raw = String(formData.get(key) ?? "").trim();
+    return raw || null;
+  };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("food_items")
+    .update({
+      name,
+      brand: textOrNull("brand"),
+      default_serving_label: textOrNull("default_serving_label"),
+      calories_per_serving: numOrNull("calories"),
+      protein_g_per_serving: numOrNull("protein_g"),
+      carbs_g_per_serving: numOrNull("carbs_g"),
+      fat_g_per_serving: numOrNull("fat_g"),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", foodItemId);
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/coach/food-library");
+}
+
+export async function deleteFoodItem(foodItemId: string) {
+  const supabase = await createClient();
+  const { error } = await supabase.from("food_items").delete().eq("id", foodItemId);
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/coach/food-library");
+}
