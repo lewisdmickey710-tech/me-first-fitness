@@ -5,6 +5,7 @@ const TABS = [
   { href: "/coach/documents", label: "Documents" },
   { href: "/coach/testimonials", label: "Testimonials" },
   { href: "/coach/library", label: "Library" },
+  { href: "/coach/food-library", label: "Food Library" },
 ] as const;
 
 export function BackOfficeTabs({

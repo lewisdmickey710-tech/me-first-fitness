@@ -4077,6 +4077,7 @@ export async function updateFoodItem(foodItemId: string, formData: FormData) {
   if (error) throw new Error(error.message);
 
   revalidatePath("/coach/food-library");
+  redirect("/coach/food-library");
 }
 
 export async function deleteFoodItem(foodItemId: string) {
