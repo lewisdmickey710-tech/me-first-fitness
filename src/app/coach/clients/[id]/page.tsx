@@ -17,6 +17,7 @@ import {
   confirmVideoSessionRequest,
   deleteClientNote,
   deleteLoggedSession,
+  deleteMealSuggestion,
   deleteMeasurement,
   deleteMilestone,
   endClientHold,
@@ -95,7 +96,7 @@ import {
   scheduleOccursOn,
   upcomingOccurrences,
 } from "@/lib/schedule";
-import { nowInBusinessTz, toDateString, US_TIMEZONES } from "@/lib/timezone";
+import { BUSINESS_TIMEZONE, nowInBusinessTz, toDateString, US_TIMEZONES } from "@/lib/timezone";
 import { computeCancellationRisk } from "@/lib/risk";
 import { payAsYouGoStatus } from "@/lib/payment-status";
 import { FREE_HOLD_DAYS, RETAINER_FEE_PER_WEEK } from "@/lib/retainer";
@@ -106,6 +107,8 @@ import {
 } from "@/lib/cancellation";
 import { CALL_DURATION_MINUTES } from "@/lib/video-session";
 import { NUTRITION_SESSION_FIELDS } from "@/lib/nutrition-session";
+import { distinctIdeas, mealTypeLabel } from "@/lib/meal-suggestions";
+import { MealSuggestionForm } from "@/components/meal-suggestion-form";
 import {
   LOG_ENTRY_KIND_LABEL,
   LOG_ENTRY_KIND_TONE,
@@ -122,6 +125,7 @@ import type {
   ClientProgressPhoto,
   ClientHabitLog,
   ClientRecipe,
+  MealSuggestion,
   ClientIntake,
   ClientFlagOverride,
   ClientMilestone,
@@ -771,6 +775,7 @@ export default async function ClientDetailPage({
           habitLogs={habitLogs ?? []}
           nutritionLogs={nutritionLogs ?? []}
           recipes={recipes ?? []}
+          foodCautions={foodCautions(clientIntake, minorConsent)}
           symptomLogs={symptomLogs ?? []}
           symptomTrackerEnabled={client.symptom_tracker_enabled}
           replyByItemKey={replyByItemKey}
@@ -2817,6 +2822,7 @@ async function LogTab({
   habitLogs,
   nutritionLogs,
   recipes,
+  foodCautions,
   symptomLogs,
   symptomTrackerEnabled,
   replyByItemKey,
@@ -2831,6 +2837,7 @@ async function LogTab({
   habitLogs: ClientHabitLog[];
   nutritionLogs: ClientNutritionLog[];
   recipes: ClientRecipe[];
+  foodCautions: string[];
   symptomLogs: SharedSymptomDayLog[];
   symptomTrackerEnabled: boolean;
   replyByItemKey: Map<string, CoachItemReply>;
@@ -3154,6 +3161,16 @@ async function LogTab({
       <Card>
         <Collapsible label="Habits (client-tracked)">
           <HabitsTab habits={habits} habitLogs={habitLogs} clientId={clientId} />
+        </Collapsible>
+      </Card>
+
+      <Card>
+        <Collapsible label="Meal suggestions">
+          <MealSuggestionsSection
+            clientId={clientId}
+            supabase={supabase}
+            cautions={foodCautions}
+          />
         </Collapsible>
       </Card>
 
@@ -3831,6 +3848,125 @@ function sumNutritionTotals(entries: ClientNutritionLog[]) {
   return totals.calories != null || totals.protein_g != null || totals.carbs_g != null || totals.fat_g != null
     ? totals
     : null;
+}
+
+function foodCautions(
+  intake: ClientIntake | null,
+  minorConsent: ClientMinorConsent | null
+): string[] {
+  return [
+    intake?.eating_disorder_history ? "Eating disorder history" : null,
+    intake?.diabetes ? "Diabetes" : null,
+    intake?.mcas ? "MCAS (food triggers are common)" : null,
+    intake?.pregnancy_postpartum ? "Pregnancy/postpartum" : null,
+    intake?.nutrition_notes ? `Nutrition notes: ${intake.nutrition_notes}` : null,
+    minorConsent?.other_conditions_meds_allergies
+      ? `Conditions, medications, or allergies: ${minorConsent.other_conditions_meds_allergies}`
+      : null,
+  ].filter((c): c is string => c !== null);
+}
+
+async function MealSuggestionsSection({
+  clientId,
+  supabase,
+  cautions,
+}: {
+  clientId: string;
+  supabase: Awaited<ReturnType<typeof createClient>>;
+  cautions: string[];
+}) {
+  const [{ data: sent }, { data: recent }] = await Promise.all([
+    supabase
+      .from("meal_suggestions")
+      .select("*")
+      .eq("client_id", clientId)
+      .order("created_at", { ascending: false })
+      .limit(20) as unknown as Promise<{ data: MealSuggestion[] | null }>,
+    supabase
+      .from("meal_suggestions")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(200) as unknown as Promise<{ data: MealSuggestion[] | null }>,
+  ]);
+  const sentIds = (sent ?? []).map((s) => s.id);
+  const { data: logs } = sentIds.length
+    ? ((await supabase
+        .from("client_nutrition_logs")
+        .select("meal_suggestion_id")
+        .in("meal_suggestion_id", sentIds)) as {
+        data: { meal_suggestion_id: string }[] | null;
+      })
+    : { data: [] };
+  const eatenCount = new Map<string, number>();
+  for (const l of logs ?? []) {
+    eatenCount.set(l.meal_suggestion_id, (eatenCount.get(l.meal_suggestion_id) ?? 0) + 1);
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-gray">
+        Optional ideas, not a meal plan. They show on the client&apos;s nutrition page, and the
+        client gets a notification if they have those turned on.
+      </p>
+      {cautions.length > 0 ? (
+        <div className="rounded-lg border border-gold/50 bg-gold/5 p-2.5 text-xs text-ink">
+          <p className="font-medium">Keep in mind</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            {cautions.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <MealSuggestionForm clientId={clientId} pastIdeas={distinctIdeas(recent ?? [])} />
+      {(sent ?? []).length > 0 ? (
+        <div>
+          <p className="text-xs font-medium text-gray">Sent to this client</p>
+          <div className="mt-1 divide-y divide-grayLt">
+            {sent!.map((s) => {
+              const eaten = eatenCount.get(s.id) ?? 0;
+              return (
+                <div key={s.id} className="flex items-start justify-between gap-2 py-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-ink">{s.title}</p>
+                    <p className="text-xs text-gray">
+                      {[mealTypeLabel(s.meal_type), `sent ${new Date(s.created_at).toLocaleDateString("en-US", { timeZone: BUSINESS_TIMEZONE })}`]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                    {s.details ? (
+                      <p className="mt-1 whitespace-pre-line text-sm text-ink">{s.details}</p>
+                    ) : null}
+                    {s.note ? <p className="mt-1 text-sm italic text-gray">{s.note}</p> : null}
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    {eaten > 0 ? (
+                      <Badge tone="teal">{eaten > 1 ? `Ate it ${eaten}×` : "Ate it"}</Badge>
+                    ) : null}
+                    {s.dismissed_at ? <Badge tone="gray">Not for them</Badge> : null}
+                    <form
+                      action={async () => {
+                        "use server";
+                        await deleteMealSuggestion(clientId, s.id);
+                      }}
+                    >
+                      <ConfirmButton
+                        variant="ghost"
+                        confirmText="Remove this idea? It disappears from the client's page too. Anything they already logged stays."
+                        className="text-xs text-gray hover:text-pink"
+                      >
+                        Remove
+                      </ConfirmButton>
+                    </form>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 async function NutritionTab({

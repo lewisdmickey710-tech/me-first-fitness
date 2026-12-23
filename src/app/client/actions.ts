@@ -25,7 +25,7 @@ import { parseHabitDetailsFormData } from "@/lib/habits";
 import { scaledNutrition } from "@/lib/recipes";
 import { foodUnitSize, formatFoodQuantity, isFoodUnit, scaledFoodNutrition } from "@/lib/food-items";
 import { searchExternalFoods, fetchOpenFoodFactsByBarcode } from "@/lib/food-lookup";
-import type { FoodItem } from "@/lib/types";
+import type { FoodItem, MealSuggestion } from "@/lib/types";
 
 const REQUEST_TYPE_LABEL: Record<string, string> = {
   session: "in-person session",
@@ -2393,4 +2393,46 @@ export async function addPersonalFoodItem(formData: FormData): Promise<FoodItem>
 
   revalidatePath("/client/nutrition");
   return data;
+}
+
+export async function logMealSuggestion(suggestionId: string): Promise<{ error?: string }> {
+  const me = await getMyClient();
+  if (!me) return { error: "No linked client profile found." };
+
+  const supabase = await createClient();
+  const { data: suggestion } = (await supabase
+    .from("meal_suggestions")
+    .select("*")
+    .eq("id", suggestionId)
+    .eq("client_id", me.id)
+    .maybeSingle()) as { data: MealSuggestion | null };
+  if (!suggestion) return { error: "That idea isn't available anymore." };
+
+  const { error } = await supabase.from("client_nutrition_logs").insert({
+    client_id: me.id,
+    log_date: toDateString(nowInBusinessTz()),
+    meal_label: suggestion.title,
+    meal_suggestion_id: suggestion.id,
+    calories: suggestion.calories,
+    protein_g: suggestion.protein_g,
+    carbs_g: suggestion.carbs_g,
+    fat_g: suggestion.fat_g,
+  });
+  if (error) return { error: error.message };
+
+  revalidatePath("/client/nutrition");
+  return {};
+}
+
+// Clients only have read access to suggestions; this database function sets
+// dismissed_at on their own row and nothing else.
+export async function dismissMealSuggestion(suggestionId: string): Promise<{ error?: string }> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("dismiss_meal_suggestion", {
+    suggestion_id: suggestionId,
+  });
+  if (error) return { error: error.message };
+
+  revalidatePath("/client/nutrition");
+  return {};
 }

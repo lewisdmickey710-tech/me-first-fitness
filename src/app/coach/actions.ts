@@ -23,6 +23,7 @@ import { nowInBusinessTz, toDateString } from "@/lib/timezone";
 import { CALL_DURATION_MINUTES, VIDEO_SESSION_RATE } from "@/lib/video-session";
 import { safeFileName } from "@/lib/storage";
 import { parseHabitDetailsFormData } from "@/lib/habits";
+import { MEAL_TYPES } from "@/lib/meal-suggestions";
 import type {
   BodyMapMarker,
   BusinessSettings,
@@ -4086,4 +4087,69 @@ export async function deleteFoodItem(foodItemId: string) {
   if (error) throw new Error(error.message);
 
   revalidatePath("/coach/food-library");
+}
+
+// A one-off food idea for one client -- deliberately not a meal plan, so
+// there's no date or schedule. Returns the error rather than throwing it,
+// since production hides the text of errors thrown from server actions.
+export async function sendMealSuggestion(
+  clientId: string,
+  formData: FormData
+): Promise<{ error?: string }> {
+  const supabase = await createClient();
+  const text = (key: string) => String(formData.get(key) ?? "").trim() || null;
+
+  const title = text("title");
+  if (!title) return { error: "Give the meal idea a name." };
+  const mealType = text("meal_type");
+  if (mealType && !MEAL_TYPES.some((m) => m.value === mealType)) {
+    return { error: "Pick a meal from the list." };
+  }
+
+  const macros: Record<string, number | null> = {};
+  for (const key of ["calories", "protein_g", "carbs_g", "fat_g"]) {
+    const raw = text(key);
+    const value = raw ? Number(raw) : null;
+    if (value != null && (!Number.isFinite(value) || value < 0)) {
+      return { error: "Numbers can't be negative." };
+    }
+    macros[key] = value;
+  }
+
+  const { error } = await supabase.from("meal_suggestions").insert({
+    client_id: clientId,
+    title,
+    meal_type: mealType,
+    details: text("details"),
+    note: text("note"),
+    ...macros,
+  });
+  if (error) return { error: error.message };
+
+  try {
+    const { data: client } = await supabase
+      .from("clients")
+      .select("user_id")
+      .eq("id", clientId)
+      .single();
+    if (client?.user_id) {
+      await sendPushToUser(createAdminClient(), client.user_id, {
+        title: "A meal idea from Mickey 💡",
+        body: title,
+        url: "/client/nutrition",
+      });
+    }
+  } catch (pushError) {
+    console.error("Failed to send meal suggestion push", pushError);
+  }
+
+  revalidatePath(`/coach/clients/${clientId}`);
+  return {};
+}
+
+export async function deleteMealSuggestion(clientId: string, suggestionId: string) {
+  const supabase = await createClient();
+  const { error } = await supabase.from("meal_suggestions").delete().eq("id", suggestionId);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/coach/clients/${clientId}`);
 }

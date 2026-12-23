@@ -531,6 +531,22 @@ export interface ClientNutritionLog {
   food_item_id: string | null;
   food_quantity: number | null;
   food_quantity_unit: "g" | "serving" | null;
+  meal_suggestion_id: string | null;
+  created_at: string;
+}
+
+export interface MealSuggestion {
+  id: string;
+  client_id: string;
+  title: string;
+  meal_type: "breakfast" | "lunch" | "dinner" | "snack" | null;
+  details: string | null;
+  note: string | null;
+  calories: number | null;
+  protein_g: number | null;
+  carbs_g: number | null;
+  fat_g: number | null;
+  dismissed_at: string | null;
   created_at: string;
 }
 
