@@ -23,6 +23,9 @@ import type { PaymentSchedule, SessionEntry } from "@/lib/types";
 import { isClientTheme, type ClientTheme } from "@/lib/theme";
 import { parseHabitDetailsFormData } from "@/lib/habits";
 import { scaledNutrition } from "@/lib/recipes";
+import { scaledFoodNutrition } from "@/lib/food-items";
+import { searchExternalFoods, fetchOpenFoodFactsByBarcode } from "@/lib/food-lookup";
+import type { FoodItem } from "@/lib/types";
 
 const REQUEST_TYPE_LABEL: Record<string, string> = {
   session: "in-person session",
@@ -2204,6 +2207,173 @@ export async function logNutritionFromRecipe(formData: FormData) {
     protein_g: nutrition.protein_g,
     carbs_g: nutrition.carbs_g,
     fat_g: nutrition.fat_g,
+  });
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/client/nutrition");
+}
+
+function foodItemInsertFromExternal(r: Awaited<ReturnType<typeof searchExternalFoods>>[number]) {
+  return {
+    source: r.source,
+    external_id: r.external_id,
+    barcode: r.barcode,
+    name: r.name,
+    brand: r.brand,
+    default_serving_label: r.default_serving_label,
+    default_serving_grams: r.default_serving_grams,
+    calories_per_100g: r.calories_per_100g,
+    protein_g_per_100g: r.protein_g_per_100g,
+    carbs_g_per_100g: r.carbs_g_per_100g,
+    fat_g_per_100g: r.fat_g_per_100g,
+    is_shared: true,
+  };
+}
+
+// Searches the local food library first (fast, and already covers anything
+// anyone has scanned/searched/logged before), then also hits Open Food
+// Facts + USDA -- any fresh external hits get cached into the shared
+// library (see food_items: client caches external lookups policy) so the
+// next search for the same food, by anyone, stays local.
+export async function searchFoodItems(query: string): Promise<FoodItem[]> {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return [];
+
+  const supabase = await createClient();
+  const { data: local } = (await supabase
+    .from("food_items")
+    .select("*")
+    .ilike("name", `%${trimmed}%`)
+    .limit(20)) as { data: FoodItem[] | null };
+
+  const externalResults = await searchExternalFoods(trimmed, 8);
+  let cached: FoodItem[] = [];
+  if (externalResults.length > 0) {
+    const { data } = (await supabase
+      .from("food_items")
+      .upsert(externalResults.map(foodItemInsertFromExternal), { onConflict: "source,external_id" })
+      .select("*")) as { data: FoodItem[] | null };
+    cached = data ?? [];
+  }
+
+  const byId = new Map<string, FoodItem>();
+  for (const item of [...(local ?? []), ...cached]) byId.set(item.id, item);
+  return [...byId.values()];
+}
+
+// Barcode-first lookup: the local cache (anyone's prior scan of the same
+// barcode), then Open Food Facts (USDA has no useful barcode lookup).
+export async function lookupFoodByBarcode(barcode: string): Promise<FoodItem | null> {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const trimmed = barcode.trim();
+  if (!trimmed) return null;
+
+  const supabase = await createClient();
+  const { data: existing } = (await supabase
+    .from("food_items")
+    .select("*")
+    .eq("barcode", trimmed)
+    .limit(1)
+    .maybeSingle()) as { data: FoodItem | null };
+  if (existing) return existing;
+
+  const result = await fetchOpenFoodFactsByBarcode(trimmed);
+  if (!result) return null;
+
+  const { data: inserted, error } = (await supabase
+    .from("food_items")
+    .upsert(foodItemInsertFromExternal(result), { onConflict: "source,external_id" })
+    .select("*")
+    .single()) as { data: FoodItem | null; error: { message: string } | null };
+  if (error) throw new Error(error.message);
+  return inserted;
+}
+
+// Logging a quantity of a food library item (scanned, searched, or a saved
+// custom food) -- same snapshot approach as logNutritionFromRecipe above,
+// the entry stays accurate even if the food item is later edited/removed.
+export async function logFoodItem(formData: FormData) {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const foodItemId = String(formData.get("food_item_id") ?? "");
+  const logDate = String(formData.get("log_date") ?? "");
+  if (!foodItemId || !logDate) throw new Error("Pick a food and a date.");
+
+  const quantityRaw = String(formData.get("quantity") ?? "").trim();
+  const quantity = quantityRaw ? Number(quantityRaw) : 1;
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    throw new Error("Quantity must be a positive number.");
+  }
+  const unit = String(formData.get("unit") ?? "serving");
+  if (unit !== "g" && unit !== "serving") throw new Error("Invalid unit.");
+
+  const supabase = await createClient();
+  const { data: item, error: itemError } = (await supabase
+    .from("food_items")
+    .select("*")
+    .eq("id", foodItemId)
+    .maybeSingle()) as { data: FoodItem | null; error: { message: string } | null };
+  if (itemError) throw new Error(itemError.message);
+  if (!item) throw new Error("Food not found.");
+
+  const nutrition = scaledFoodNutrition(item, quantity, unit);
+  const mealLabel = String(formData.get("meal_label") ?? "").trim() || item.name;
+
+  const { error } = await supabase.from("client_nutrition_logs").insert({
+    client_id: me.id,
+    log_date: logDate,
+    meal_label: mealLabel,
+    food_item_id: foodItemId,
+    food_quantity: quantity,
+    food_quantity_unit: unit,
+    calories: nutrition.calories,
+    protein_g: nutrition.protein_g,
+    carbs_g: nutrition.carbs_g,
+    fat_g: nutrition.fat_g,
+  });
+  if (error) throw new Error(error.message);
+
+  revalidatePath("/client/nutrition");
+}
+
+// A client's own private food (their go-to protein shake, a recipe they
+// haven't bothered to add as a full recipe) -- described the same
+// "whole amount, however it's known" way as a recipe (per-serving macros),
+// not per-100g, since a client typing this in rarely knows the gram weight.
+export async function addPersonalFoodItem(formData: FormData) {
+  const me = await getMyClient();
+  if (!me) throw new Error("No linked client profile found.");
+
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) throw new Error("Name is required.");
+
+  const numOrNull = (key: string) => {
+    const raw = String(formData.get(key) ?? "").trim();
+    return raw ? Number(raw) : null;
+  };
+  const textOrNull = (key: string) => {
+    const raw = String(formData.get(key) ?? "").trim();
+    return raw || null;
+  };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("food_items").insert({
+    source: "custom",
+    name,
+    brand: textOrNull("brand"),
+    default_serving_label: textOrNull("default_serving_label"),
+    calories_per_serving: numOrNull("calories"),
+    protein_g_per_serving: numOrNull("protein_g"),
+    carbs_g_per_serving: numOrNull("carbs_g"),
+    fat_g_per_serving: numOrNull("fat_g"),
+    is_shared: false,
+    created_by_client_id: me.id,
   });
   if (error) throw new Error(error.message);
 
