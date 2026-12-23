@@ -27,15 +27,21 @@ checklist for that.
    ```
    npx web-push generate-vapid-keys
    ```
+5. **USDA FoodData Central key** (optional, nutrition food library): free
+   signup at https://fdc.nal.usda.gov/api-key-signup, emails a key
+   instantly. Only needed for generic/whole-food search results — barcode
+   scanning and branded-food search work without it (Open Food Facts,
+   no key required).
 
 ## 3. Set environment variables
 
 Copy `.env.local.example` and fill in the new project's real values —
 Supabase URL/keys, `NEXT_PUBLIC_SITE_URL`, `CRON_SECRET`, `RESEND_API_KEY`,
-`EMAIL_FROM` (must be at a domain verified in that Resend account), and
-the fresh VAPID keypair. Set the same vars in Vercel's Environment
-Variables settings for Production (see the app's own README for the
-Supabase/Resend/cron setup details if anything is unclear).
+`EMAIL_FROM` (must be at a domain verified in that Resend account), the
+fresh VAPID keypair, and (optionally) `USDA_FDC_API_KEY`. Set the same vars
+in Vercel's Environment Variables settings for Production (see the app's
+own README for the Supabase/Resend/cron setup details if anything is
+unclear).
 
 Also set the branding vars at the top of `.env.local.example`:
 `NEXT_PUBLIC_BRAND_NAME`, `NEXT_PUBLIC_BRAND_TAGLINE`,
