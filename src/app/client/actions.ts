@@ -2252,10 +2252,13 @@ export async function searchFoodItems(query: string): Promise<FoodItem[]> {
   const externalResults = await searchExternalFoods(trimmed, 8);
   let cached: FoodItem[] = [];
   if (externalResults.length > 0) {
-    const { data } = (await supabase
+    // Postgres rejects an upsert that touches the same row twice.
+    const unique = new Map(externalResults.map((r) => [`${r.source}:${r.external_id}`, r]));
+    const { data, error } = (await supabase
       .from("food_items")
-      .upsert(externalResults.map(foodItemInsertFromExternal), { onConflict: "source,external_id" })
-      .select("*")) as { data: FoodItem[] | null };
+      .upsert([...unique.values()].map(foodItemInsertFromExternal), { onConflict: "source,external_id" })
+      .select("*")) as { data: FoodItem[] | null; error: { message: string } | null };
+    if (error) throw new Error(error.message);
     cached = data ?? [];
   }
 
