@@ -9,6 +9,7 @@ import { makeT } from "@/lib/i18n";
 import { ItemReplyDisplay } from "@/components/item-reply-display";
 import type { ClientNutritionLog, ClientRecipe, CoachItemReply } from "@/lib/types";
 import { NutritionLogForm } from "@/app/client/nutrition/NutritionLogForm";
+import { FoodLogger } from "@/app/client/nutrition/FoodLogger";
 
 export default async function ClientNutritionPage() {
   const me = await getMyClient();
@@ -84,6 +85,8 @@ export default async function ClientNutritionPage() {
           </p>
         </Card>
       ) : null}
+
+      <FoodLogger clientId={me.id} todayStr={todayStr} locale={me.language} />
 
       {(recipes ?? []).length > 0 ? (
         <Card className="space-y-3">

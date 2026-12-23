@@ -2346,7 +2346,7 @@ export async function logFoodItem(formData: FormData) {
 // haven't bothered to add as a full recipe) -- described the same
 // "whole amount, however it's known" way as a recipe (per-serving macros),
 // not per-100g, since a client typing this in rarely knows the gram weight.
-export async function addPersonalFoodItem(formData: FormData) {
+export async function addPersonalFoodItem(formData: FormData): Promise<FoodItem> {
   const me = await getMyClient();
   if (!me) throw new Error("No linked client profile found.");
 
@@ -2363,19 +2363,25 @@ export async function addPersonalFoodItem(formData: FormData) {
   };
 
   const supabase = await createClient();
-  const { error } = await supabase.from("food_items").insert({
-    source: "custom",
-    name,
-    brand: textOrNull("brand"),
-    default_serving_label: textOrNull("default_serving_label"),
-    calories_per_serving: numOrNull("calories"),
-    protein_g_per_serving: numOrNull("protein_g"),
-    carbs_g_per_serving: numOrNull("carbs_g"),
-    fat_g_per_serving: numOrNull("fat_g"),
-    is_shared: false,
-    created_by_client_id: me.id,
-  });
+  const { data, error } = (await supabase
+    .from("food_items")
+    .insert({
+      source: "custom",
+      name,
+      brand: textOrNull("brand"),
+      default_serving_label: textOrNull("default_serving_label"),
+      calories_per_serving: numOrNull("calories"),
+      protein_g_per_serving: numOrNull("protein_g"),
+      carbs_g_per_serving: numOrNull("carbs_g"),
+      fat_g_per_serving: numOrNull("fat_g"),
+      is_shared: false,
+      created_by_client_id: me.id,
+    })
+    .select("*")
+    .single()) as { data: FoodItem | null; error: { message: string } | null };
   if (error) throw new Error(error.message);
+  if (!data) throw new Error("Could not save this food.");
 
   revalidatePath("/client/nutrition");
+  return data;
 }
