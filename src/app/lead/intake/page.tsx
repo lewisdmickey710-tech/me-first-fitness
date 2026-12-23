@@ -463,6 +463,14 @@ export default async function LeadIntakePage() {
               <option value="rather_not_say">Rather not say</option>
             </Select>
           </Field>
+          <Field label={'Food allergies or intolerances (write "none" if you don\'t have any)'}>
+            <Textarea
+              name="food_allergies"
+              rows={2}
+              required
+              defaultValue={intake?.food_allergies ?? ""}
+            />
+          </Field>
           <Field label="Anything about food you'd want me to know">
             <Textarea
               name="nutrition_notes"

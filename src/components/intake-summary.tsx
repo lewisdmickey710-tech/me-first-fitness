@@ -165,6 +165,7 @@ export function IntakeSummary({ intake }: { intake: LeadIntake }) {
           value={intake.nutrition_relationship.replaceAll("_", " ")}
         />
       ) : null}
+      <SummaryRow label="Food allergies" value={intake.food_allergies || "Not answered yet"} />
       {intake.nutrition_notes ? (
         <SummaryRow label="Nutrition notes" value={intake.nutrition_notes} />
       ) : null}

@@ -4089,11 +4089,11 @@ export async function deleteFoodItem(foodItemId: string) {
   revalidatePath("/coach/food-library");
 }
 
-// A one-off food idea for one client -- deliberately not a meal plan, so
+// A one-off food idea for one or more clients -- deliberately not a meal plan, so
 // there's no date or schedule. Returns the error rather than throwing it,
 // since production hides the text of errors thrown from server actions.
 export async function sendMealSuggestion(
-  clientId: string,
+  clientIds: string[],
   formData: FormData
 ): Promise<{ error?: string }> {
   const supabase = await createClient();
@@ -4101,6 +4101,8 @@ export async function sendMealSuggestion(
 
   const title = text("title");
   if (!title) return { error: "Give the meal idea a name." };
+  const recipientIds = [...new Set(clientIds)];
+  if (recipientIds.length === 0) return { error: "Pick at least one client." };
   const mealType = text("meal_type");
   if (mealType && !MEAL_TYPES.some((m) => m.value === mealType)) {
     return { error: "Pick a meal from the list." };
@@ -4116,34 +4118,41 @@ export async function sendMealSuggestion(
     macros[key] = value;
   }
 
-  const { error } = await supabase.from("meal_suggestions").insert({
-    client_id: clientId,
-    title,
-    meal_type: mealType,
-    details: text("details"),
-    note: text("note"),
-    ...macros,
-  });
+  // One insert, so either everyone picked gets it or nobody does.
+  const { error } = await supabase.from("meal_suggestions").insert(
+    recipientIds.map((client_id) => ({
+      client_id,
+      title,
+      meal_type: mealType,
+      details: text("details"),
+      note: text("note"),
+      ...macros,
+    }))
+  );
   if (error) return { error: error.message };
 
   try {
-    const { data: client } = await supabase
+    const { data: clients } = await supabase
       .from("clients")
       .select("user_id")
-      .eq("id", clientId)
-      .single();
-    if (client?.user_id) {
-      await sendPushToUser(createAdminClient(), client.user_id, {
-        title: "A meal idea from Mickey 💡",
-        body: title,
-        url: "/client/nutrition",
-      });
-    }
+      .in("id", recipientIds)
+      .not("user_id", "is", null);
+    const admin = createAdminClient();
+    await Promise.all(
+      (clients ?? []).map((c) =>
+        sendPushToUser(admin, c.user_id, {
+          title: "A meal idea from Mickey 💡",
+          body: title,
+          url: "/client/nutrition",
+        })
+      )
+    );
   } catch (pushError) {
     console.error("Failed to send meal suggestion push", pushError);
   }
 
-  revalidatePath(`/coach/clients/${clientId}`);
+  for (const id of recipientIds) revalidatePath(`/coach/clients/${id}`);
+  revalidatePath("/coach/meal-ideas");
   return {};
 }
 

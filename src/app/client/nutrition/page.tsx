@@ -7,9 +7,10 @@ import { Badge, Button, Card, EmptyState, Heart, Input, Select } from "@/compone
 import { toDateString, nowInBusinessTz } from "@/lib/timezone";
 import { makeT } from "@/lib/i18n";
 import { ItemReplyDisplay } from "@/components/item-reply-display";
-import type { ClientNutritionLog, ClientRecipe, CoachItemReply, MealSuggestion } from "@/lib/types";
+import type { ClientIntake, ClientNutritionLog, ClientRecipe, CoachItemReply, MealSuggestion } from "@/lib/types";
 import { NutritionLogForm } from "@/app/client/nutrition/NutritionLogForm";
 import { FoodLogger } from "@/app/client/nutrition/FoodLogger";
+import { FoodAllergies } from "@/app/client/nutrition/FoodAllergies";
 import { MealSuggestions } from "@/app/client/nutrition/MealSuggestions";
 
 export default async function ClientNutritionPage() {
@@ -41,6 +42,12 @@ export default async function ClientNutritionPage() {
     .eq("client_id", me.id)
     .eq("active", true)
     .order("name")) as { data: ClientRecipe[] | null };
+
+  const { data: intake } = (await supabase
+    .from("client_intake")
+    .select("*")
+    .eq("client_id", me.id)
+    .maybeSingle()) as { data: ClientIntake | null };
 
   const { data: suggestions } = (await supabase
     .from("meal_suggestions")
@@ -93,6 +100,10 @@ export default async function ClientNutritionPage() {
             {me.daily_calorie_goal} <span className="text-sm font-normal text-gray">{t("cal")}</span>
           </p>
         </Card>
+      ) : null}
+
+      {intake ? (
+        <FoodAllergies initial={intake.food_allergies ?? null} locale={me.language} />
       ) : null}
 
       {(suggestions ?? []).length > 0 ? (

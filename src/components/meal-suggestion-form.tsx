@@ -24,13 +24,20 @@ const BLANK = {
   fat_g: "",
 };
 
+type Recipient = { id: string; name: string; cautions: string[] };
+
+// Sends to the one client it's opened from, or -- given a recipients list --
+// to whichever of them are picked.
 export function MealSuggestionForm({
   clientId,
+  recipients = [],
   pastIdeas,
 }: {
-  clientId: string;
+  clientId?: string;
+  recipients?: Recipient[];
   pastIdeas: MealSuggestion[];
 }) {
+  const [picked, setPicked] = useState<string[]>([]);
   const [values, setValues] = useState(BLANK);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -38,6 +45,11 @@ export function MealSuggestionForm({
   function set(key: keyof typeof BLANK, value: string) {
     setStatus(null);
     setValues((v) => ({ ...v, [key]: value }));
+  }
+
+  function toggle(id: string) {
+    setStatus(null);
+    setPicked((ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]));
   }
 
   // The personal note stays blank -- it was written to someone else.
@@ -57,6 +69,8 @@ export function MealSuggestionForm({
     });
   }
 
+  const sendTo = clientId ? [clientId] : picked;
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setStatus(null);
@@ -64,13 +78,19 @@ export function MealSuggestionForm({
     for (const [key, value] of Object.entries(values)) formData.set(key, value);
     startTransition(async () => {
       try {
-        const result = await sendMealSuggestion(clientId, formData);
+        const result = await sendMealSuggestion(sendTo, formData);
         if (result.error) {
           setStatus({ ok: false, text: result.error });
           return;
         }
         setValues(BLANK);
-        setStatus({ ok: true, text: "Sent ✓" });
+        setPicked([]);
+        setStatus({
+          ok: true,
+          text: clientId
+            ? "Sent ✓"
+            : `Sent to ${sendTo.length} ${sendTo.length === 1 ? "client" : "clients"} ✓`,
+        });
       } catch {
         setStatus({ ok: false, text: "That didn't send. Check your connection and try again." });
       }
@@ -124,7 +144,7 @@ export function MealSuggestionForm({
         rows={2}
         value={values.note}
         onChange={(e) => set("note", e.target.value)}
-        placeholder="Why you thought of them (optional)"
+        placeholder={clientId ? "Why you thought of them (optional)" : "Note to everyone you pick (optional)"}
       />
       <Collapsible label="Add numbers (optional)" labelClassName="text-xs font-medium text-rose">
         <div className="grid grid-cols-2 gap-2">
@@ -143,9 +163,34 @@ export function MealSuggestionForm({
           ))}
         </div>
       </Collapsible>
+      {!clientId ? (
+        <fieldset>
+          <legend className="mb-1 text-sm font-medium text-ink">Who gets it</legend>
+          <div className="divide-y divide-grayLt">
+            {recipients.map((r) => (
+              <label key={r.id} className="flex items-start gap-3 py-2">
+                <input
+                  type="checkbox"
+                  checked={picked.includes(r.id)}
+                  onChange={() => toggle(r.id)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-rose"
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm text-ink">{r.name}</span>
+                  <span className="block text-xs text-gray">{r.cautions.join(" · ")}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
       <div className="flex items-center gap-2">
-        <Button type="submit" disabled={pending || !values.title.trim()}>
-          {pending ? "Sending..." : "Send suggestion"}
+        <Button type="submit" disabled={pending || !values.title.trim() || sendTo.length === 0}>
+          {pending
+            ? "Sending..."
+            : clientId || picked.length === 0
+              ? "Send suggestion"
+              : `Send to ${picked.length} ${picked.length === 1 ? "client" : "clients"}`}
         </Button>
         {status ? (
           <span role="status" className={`text-xs ${status.ok ? "text-teal" : "text-pink"}`}>

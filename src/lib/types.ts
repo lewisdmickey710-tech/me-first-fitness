@@ -920,6 +920,7 @@ export interface LeadIntake {
   confidence_scale: number | null;
   nutrition_relationship: NutritionRelationship | null;
   nutrition_notes: string | null;
+  food_allergies: string | null;
   support_system: string | null;
   competing_demands: string | null;
   fitness_level: FitnessLevel | null;
@@ -996,6 +997,7 @@ export interface ClientIntake {
   confidence_scale: number | null;
   nutrition_relationship: NutritionRelationship | null;
   nutrition_notes: string | null;
+  food_allergies: string | null;
   support_system: string | null;
   competing_demands: string | null;
   fitness_level: FitnessLevel | null;

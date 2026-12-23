@@ -1018,6 +1018,15 @@ export async function submitClientIntake(formData: FormData) {
 
   if (error) throw new Error(error.message);
 
+  // Saved on its own so that before migration 0155 has run (PGRST204, unknown
+  // column) nobody loses the whole form. Any other failure has to surface --
+  // otherwise an old "none" could quietly outlive a new allergy.
+  const { error: allergyError } = await supabase
+    .from("client_intake")
+    .update({ food_allergies: textOrNull(formData, "food_allergies") })
+    .eq("client_id", me.id);
+  if (allergyError && allergyError.code !== "PGRST204") throw new Error(allergyError.message);
+
   // The Profile tab's primary/secondary goal fields are separate free-text
   // fields the coach fills in by hand -- nothing ever copied the intake's
   // own goal answers into them, so they stayed blank even after a client
@@ -2432,6 +2441,27 @@ export async function dismissMealSuggestion(suggestionId: string): Promise<{ err
     suggestion_id: suggestionId,
   });
   if (error) return { error: error.message };
+
+  revalidatePath("/client/nutrition");
+  return {};
+}
+
+export async function saveFoodAllergies(answer: string): Promise<{ error?: string }> {
+  const me = await getMyClient();
+  if (!me) return { error: "No linked client profile found." };
+  const food_allergies = String(answer ?? "").trim();
+  if (!food_allergies) return { error: "Write your allergies, or tap “No food allergies.”" };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("client_intake")
+    .update({ food_allergies })
+    .eq("client_id", me.id)
+    .select("id");
+  if (error || !data?.length) {
+    console.error("Failed to save food allergies", error);
+    return { error: "That didn't save. Please try again, or tell Mickey directly." };
+  }
 
   revalidatePath("/client/nutrition");
   return {};

@@ -127,6 +127,15 @@ export async function submitLeadIntake(formData: FormData) {
 
   if (error) throw new Error(error.message);
 
+  // Saved on its own so that before migration 0155 has run (PGRST204, unknown
+  // column) nobody loses the whole form. Any other failure has to surface --
+  // otherwise an old "none" could quietly outlive a new allergy.
+  const { error: allergyError } = await supabase
+    .from("lead_intake")
+    .update({ food_allergies: textOrNull(formData, "food_allergies") })
+    .eq("lead_id", lead.id);
+  if (allergyError && allergyError.code !== "PGRST204") throw new Error(allergyError.message);
+
   revalidatePath("/lead/dashboard");
   redirect("/lead/dashboard");
 }

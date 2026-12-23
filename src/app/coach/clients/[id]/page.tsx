@@ -107,7 +107,7 @@ import {
 } from "@/lib/cancellation";
 import { CALL_DURATION_MINUTES } from "@/lib/video-session";
 import { NUTRITION_SESSION_FIELDS } from "@/lib/nutrition-session";
-import { distinctIdeas, mealTypeLabel } from "@/lib/meal-suggestions";
+import { distinctIdeas, foodCautions, mealTypeLabel } from "@/lib/meal-suggestions";
 import { MealSuggestionForm } from "@/components/meal-suggestion-form";
 import {
   LOG_ENTRY_KIND_LABEL,
@@ -775,7 +775,7 @@ export default async function ClientDetailPage({
           habitLogs={habitLogs ?? []}
           nutritionLogs={nutritionLogs ?? []}
           recipes={recipes ?? []}
-          foodCautions={foodCautions(clientIntake, minorConsent)}
+          cautions={foodCautions(clientIntake, minorConsent)}
           symptomLogs={symptomLogs ?? []}
           symptomTrackerEnabled={client.symptom_tracker_enabled}
           replyByItemKey={replyByItemKey}
@@ -2426,6 +2426,7 @@ function ClientIntakeSummary({ intake }: { intake: ClientIntake }) {
           value={intake.nutrition_relationship.replaceAll("_", " ")}
         />
       ) : null}
+      <Field label="Food allergies" value={intake.food_allergies || "Not answered yet"} />
       {intake.nutrition_notes ? (
         <Field label="Nutrition notes" value={intake.nutrition_notes} />
       ) : null}
@@ -2822,7 +2823,7 @@ async function LogTab({
   habitLogs,
   nutritionLogs,
   recipes,
-  foodCautions,
+  cautions,
   symptomLogs,
   symptomTrackerEnabled,
   replyByItemKey,
@@ -2837,7 +2838,7 @@ async function LogTab({
   habitLogs: ClientHabitLog[];
   nutritionLogs: ClientNutritionLog[];
   recipes: ClientRecipe[];
-  foodCautions: string[];
+  cautions: string[];
   symptomLogs: SharedSymptomDayLog[];
   symptomTrackerEnabled: boolean;
   replyByItemKey: Map<string, CoachItemReply>;
@@ -3169,7 +3170,7 @@ async function LogTab({
           <MealSuggestionsSection
             clientId={clientId}
             supabase={supabase}
-            cautions={foodCautions}
+            cautions={cautions}
           />
         </Collapsible>
       </Card>
@@ -3850,22 +3851,6 @@ function sumNutritionTotals(entries: ClientNutritionLog[]) {
     : null;
 }
 
-function foodCautions(
-  intake: ClientIntake | null,
-  minorConsent: ClientMinorConsent | null
-): string[] {
-  return [
-    intake?.eating_disorder_history ? "Eating disorder history" : null,
-    intake?.diabetes ? "Diabetes" : null,
-    intake?.mcas ? "MCAS (food triggers are common)" : null,
-    intake?.pregnancy_postpartum ? "Pregnancy/postpartum" : null,
-    intake?.nutrition_notes ? `Nutrition notes: ${intake.nutrition_notes}` : null,
-    minorConsent?.other_conditions_meds_allergies
-      ? `Conditions, medications, or allergies: ${minorConsent.other_conditions_meds_allergies}`
-      : null,
-  ].filter((c): c is string => c !== null);
-}
-
 async function MealSuggestionsSection({
   clientId,
   supabase,
@@ -3906,18 +3891,19 @@ async function MealSuggestionsSection({
     <div className="space-y-4">
       <p className="text-xs text-gray">
         Optional ideas, not a meal plan. They show on the client&apos;s nutrition page, and the
-        client gets a notification if they have those turned on.
+        client gets a notification if they have those turned on.{" "}
+        <Link href="/coach/meal-ideas" className="text-rose hover:underline">
+          Send to several clients →
+        </Link>
       </p>
-      {cautions.length > 0 ? (
-        <div className="rounded-lg border border-gold/50 bg-gold/5 p-2.5 text-xs text-ink">
-          <p className="font-medium">Keep in mind</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-4">
-            {cautions.map((c) => (
-              <li key={c}>{c}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <div className="rounded-lg border border-gold/50 bg-gold/5 p-2.5 text-xs text-ink">
+        <p className="font-medium">Keep in mind</p>
+        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+          {cautions.map((c) => (
+            <li key={c}>{c}</li>
+          ))}
+        </ul>
+      </div>
       <MealSuggestionForm clientId={clientId} pastIdeas={distinctIdeas(recent ?? [])} />
       {(sent ?? []).length > 0 ? (
         <div>
