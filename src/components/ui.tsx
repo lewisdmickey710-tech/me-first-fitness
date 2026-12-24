@@ -452,9 +452,9 @@ export function Checkbox({
         checked={checked}
         onChange={onChange}
         required={required}
-        className="h-4 w-4 rounded border-grayLt text-rose focus:ring-1 focus:ring-rose"
+        className="h-4 w-4 shrink-0 rounded border-grayLt text-rose focus:ring-1 focus:ring-rose"
       />
-      {label}
+      <span className="min-w-0 break-words">{label}</span>
     </label>
   );
 }

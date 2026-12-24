@@ -23,16 +23,18 @@ export function TopNav({
   const t = makeT(locale);
   return (
     <header className={`border-b border-grayLt ${tintClassName} print:hidden`}>
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3">
+      {/* Wraps rather than running off the side when the title and buttons
+          can't share a line (small phones, longer Spanish labels). */}
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-3">
         <a href="/" className="shrink-0 font-semibold text-ink">
           <Heart className="mr-1.5" />
           {title}
         </a>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {settingsHref ? (
             <a
               href={settingsHref}
-              className="rounded-full bg-white px-3 py-1 text-sm font-medium text-ink shadow-sm hover:bg-rose hover:text-white"
+              className="rounded-full bg-white px-2.5 py-1 sm:px-3 text-sm font-medium text-ink shadow-sm hover:bg-rose hover:text-white"
             >
               {t("Settings")}
             </a>
@@ -40,9 +42,10 @@ export function TopNav({
           {faqHref ? (
             <a
               href={faqHref}
-              className="rounded-full bg-white px-3 py-1 text-sm font-medium text-ink shadow-sm hover:bg-rose hover:text-white"
+              className="rounded-full bg-white px-2.5 py-1 sm:px-3 text-sm font-medium text-ink shadow-sm hover:bg-rose hover:text-white"
             >
-              {t("FAQ")}
+              {/* "Preguntas frecuentes" is too long for a phone header. */}
+              {locale === "es" ? "Preguntas" : t("FAQ")}
             </a>
           ) : null}
           <SignOutButton locale={locale} />
@@ -81,7 +84,7 @@ function SignOutButton({ locale }: { locale?: Locale }) {
   return (
     <button
       onClick={handleSignOut}
-      className="rounded-full bg-white px-3 py-1 text-sm font-medium text-ink shadow-sm hover:bg-rose hover:text-white"
+      className="rounded-full bg-white px-2.5 py-1 sm:px-3 text-sm font-medium text-ink shadow-sm hover:bg-rose hover:text-white"
     >
       {t("Sign out")}
     </button>
